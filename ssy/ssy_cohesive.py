@@ -336,13 +336,10 @@ def run(params: dict, outdir: Path):
 
         def resid(K_try):
             K_s = state["K"]
-            ratio = None if (state["du"] is None or abs(state["dK"]) < 2e-3 * K0) else (K_try - K_s) / state["dK"]
-            if ratio is None or abs(ratio) > 2.0:
-                # near steady state K barely changes between nodes: do not extrapolate the
-                # crack-advance increment; use the elastic K-field increment instead
+            if state["du"] is None or state["dK"] == 0:
                 u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
             else:
-                u.x.array[:] = u_state + ratio * state["du"]
+                u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
             u_bc.x.array[:] = K_try * u_unitV.x.array
             u_pt.x.array[:] = 0.5 * dc * lam_box[0]
             u.x.array[gdof] = 0.5 * dc * lam_box[0]
