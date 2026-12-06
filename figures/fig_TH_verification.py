@@ -16,7 +16,7 @@ plt.rcParams.update({"font.size": 13, "axes.linewidth": 1.0, "xtick.direction": 
                      "ytick.direction": "in", "mathtext.fontset": "cm", "font.family": "serif"})
 fig, ax = plt.subplots(figsize=(14.5 / 2.54, 11.8 / 2.54))
 ax.axhline(1.0, color="#8C8C8C", lw=1.0)
-ax.text(0.03, 1.02, r"elastic bulk: $K = K_0$", color="#5A5A5A", fontsize=11, transform=ax.get_yaxis_transform())
+ax.text(2.2, 0.965, r"elastic bulk: $K = K_0$", color="#5A5A5A", fontsize=11)
 for s, c, ls, lw in cases:
     f = runs / f"TH_s{s}" / "history.csv"
     if not f.exists():

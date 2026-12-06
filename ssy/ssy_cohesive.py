@@ -281,7 +281,7 @@ def run(params: dict, outdir: Path):
     from dolfinx.fem.petsc import assemble_vector
     F_form = fem.form(F)
     stride = params["stride"]
-    dKg = 0.01 * K0
+    dKbox = [0.01 * K0]
     for j in range(0, len(lig_x), stride):
         xc = lig_x[j]
         if xc >= 0.95 * Lg or state["K"] >= Kmax:
@@ -295,7 +295,7 @@ def run(params: dict, outdir: Path):
             (V.sub(1), V1), lambda x, xc=xc: np.isclose(x[0], xc, atol=1e-8 * R) & np.isclose(x[1], 0.0, atol=1e-8 * R))
         assert dofs_pt[0].size == 1 and int(dofs_pt[0][0]) == gdof, (dofs_pt, gdof)
         u_pt = fem.Function(V1)
-        u_pt.x.array[:] = 0.5 * dc
+        lam_box = [1.0]
         bc_pt = fem.dirichletbc(u_pt, dofs_pt, V.sub(1))
         prob2 = NonlinearProblem(F, u, bcs=[bc, bc_pt], petsc_options_prefix=f"ssyB{j}_", petsc_options=opts)
 
@@ -306,7 +306,8 @@ def run(params: dict, outdir: Path):
             else:
                 u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
             u_bc.x.array[:] = K_try * u_unit.x.array
-            u.x.array[gdof] = 0.5 * dc
+            u_pt.x.array[:] = 0.5 * dc * lam_box[0]
+            u.x.array[gdof] = 0.5 * dc * lam_box[0]
             try:
                 prob2.solve()
                 ok = prob2.solver.getConvergedReason() > 0
@@ -325,73 +326,94 @@ def run(params: dict, outdir: Path):
                 print(f"    resid K/K0={K_try/K0:.5f} r={r:.4e} its={its}", flush=True)
             return r, its
 
-        # Root of r(K) at fixed opening. r > 0: K too small (node must be pushed open);
-        # r < 0 or no converged solution: K too large. Bracket, then Illinois/bisection.
-        K_a = state["K"]
-        r_a, its_a = resid(K_a)
-        u_a = u.x.array.copy()
-        if r_a is None:
-            print(f"[stop] solve failed at x_c/R0={xc/R0:.3f}", flush=True)
-            break
-        K_b, r_b, u_b, its_b = None, None, None, 0
-        if r_a < 0:  # crack already further than x_c at current K: step K down
-            K_b, r_b, u_b, its_b = K_a, r_a, u_a, its_a
-            K_a, r_a = None, None
-            Kt = K_b - dKg
-            for _ in range(40):
+        def solve_target(lam_t):
+            """Find K that holds node x_c at opening lam_t in equilibrium; accept the state."""
+            lam_box[0] = lam_t
+            dKg = dKbox[0]
+            # Root of r(K) at fixed opening. r > 0: K too small (node must be pushed open);
+            # r < 0 or no converged solution: K too large. Bracket, then Illinois/bisection.
+            K_a = state["K"]
+            r_a, its_a = resid(K_a)
+            u_a = u.x.array.copy()
+            if r_a is None:
+                return False
+            K_b, r_b, u_b, its_b = None, None, None, 0
+            if r_a < 0:  # crack already further than x_c at current K: step K down
+                K_b, r_b, u_b, its_b = K_a, r_a, u_a, its_a
+                K_a, r_a = None, None
+                Kt = K_b - dKg
+                for _ in range(40):
+                    r, its = resid(Kt)
+                    if r is not None and r > 0:
+                        K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+                        break
+                    if r is not None:
+                        K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
+                    Kt -= dKg; dKg *= 2
+            else:
+                Kt = K_a + dKg
+                for _ in range(40):
+                    r, its = resid(Kt)
+                    if r is None or r < 0:
+                        K_b, r_b = Kt, r
+                        if r is not None:
+                            u_b, its_b = u.x.array.copy(), its
+                        break
+                    K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+                    Kt = K_a + 2 * (K_a - state["K"]) + dKg
+            if K_a is None or K_b is None:
+                return False
+            side = 0
+            for _ in range(60):
+                if abs(K_b - K_a) < params["Ktol"] * K0 or abs(r_a) < params["rtol"] or (r_b is not None and abs(r_b) < params["rtol"]):
+                    break
+                if r_b is None:
+                    Kt = 0.5 * (K_a + K_b)
+                else:
+                    Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
+                    lo, hi = min(K_a, K_b), max(K_a, K_b)
+                    Kt = min(max(Kt, lo + 0.05 * (hi - lo)), hi - 0.05 * (hi - lo))
                 r, its = resid(Kt)
                 if r is not None and r > 0:
                     K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
-                    break
-                if r is not None:
-                    K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
-                Kt -= dKg; dKg *= 2
-        else:
-            Kt = K_a + dKg
-            for _ in range(40):
-                r, its = resid(Kt)
-                if r is None or r < 0:
+                    if side == 1 and r_b is not None:
+                        r_b *= 0.5
+                    side = 1
+                else:
                     K_b, r_b = Kt, r
                     if r is not None:
                         u_b, its_b = u.x.array.copy(), its
-                    break
-                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
-                Kt = K_a + 2 * (K_a - state["K"]) + dKg
-        if K_a is None or K_b is None:
-            print(f"[stop] no bracket at x_c/R0={xc/R0:.3f}", flush=True)
-            break
-        side = 0
-        for _ in range(60):
-            if abs(K_b - K_a) < params["Ktol"] * K0 or abs(r_a) < params["rtol"] or (r_b is not None and abs(r_b) < params["rtol"]):
+                        if side == -1:
+                            r_a *= 0.5
+                    side = -1
+            if r_b is None or u_b is None:
+                r_b = np.inf
+            Kst = K_a if abs(r_a) <= abs(r_b) else K_b
+            u.x.array[:] = u_a if Kst == K_a else u_b
+            dKbox[0] = max(abs(Kst - state["K"]), 2e-3 * K0)
+            accept(Kst, its_a, "a")
+            return True
+
+        ok_node = True
+        nsub = 1
+        while True:
+            lam_cur = 2 * u_state[gdof] / dc
+            if lam_cur >= 0.999:
                 break
-            if r_b is None:
-                Kt = 0.5 * (K_a + K_b)
-            else:
-                Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
-                lo, hi = min(K_a, K_b), max(K_a, K_b)
-                Kt = min(max(Kt, lo + 0.05 * (hi - lo)), hi - 0.05 * (hi - lo))
-            r, its = resid(Kt)
-            if r is not None and r > 0:
-                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
-                if side == 1 and r_b is not None:
-                    r_b *= 0.5
-                side = 1
-            else:
-                K_b, r_b = Kt, r
-                if r is not None:
-                    u_b, its_b = u.x.array.copy(), its
-                    if side == -1:
-                        r_a *= 0.5
-                side = -1
-        if r_b is None or u_b is None:
-            r_b = np.inf
-        Kst = K_a if abs(r_a) <= abs(r_b) else K_b
-        u.x.array[:] = u_a if Kst == K_a else u_b
-        dKg = max(abs(Kst - state["K"]), 2e-3 * K0)
-        a = accept(Kst, its_a, "a")
+            targets = [lam_cur + (1.0 - lam_cur) * k / nsub for k in range(1, nsub + 1)]
+            if all(solve_target(t) for t in targets):
+                break
+            nsub *= 2
+            if nsub > 32:
+                ok_node = False
+                break
         del prob2
-        if len(rows) % 5 == 0:
-            print(f"[{time.time()-t0:7.1f}s] xc/R0={xc/R0:.3f} K/K0={Kst/K0:.4f} da/R0={a/R0:.3f}", flush=True)
+        if not ok_node:
+            print(f"[stop] node x_c/R0={xc/R0:.3f} could not be opened", flush=True)
+            break
+        a = tip_positions()[0]
+        if len(rows) % 5 == 0 or nsub > 1:
+            print(f"[{time.time()-t0:7.1f}s] xc/R0={xc/R0:.3f} K/K0={state['K']/K0:.4f} da/R0={a/R0:.3f} nsub={nsub}", flush=True)
             _write(rows, outdir)
     _write(rows, outdir)
     print(f"[done] {time.time()-t0:.1f}s, {len(rows)} steps", flush=True)
