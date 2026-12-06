@@ -176,7 +176,7 @@ def run(params: dict, outdir: Path):
         "snes_type": "newtonls",
         "snes_linesearch_type": params.get("ls", "bt"),
         "snes_rtol": 1e-9,
-        "snes_atol": 1e-9,
+        "snes_atol": params.get("atol", 1e-7),
         "snes_max_it": params.get("maxit", 25),
         **({"snes_monitor": None} if params.get("debug") else {}),
         "ksp_type": "preonly",
@@ -314,54 +314,77 @@ def run(params: dict, outdir: Path):
             except Exception:
                 ok, its = False, 99
             if not ok:
+                if params.get("debug"):
+                    print(f"    resid K/K0={K_try/K0:.5f} FAILED", flush=True)
                 return None, its
             b = assemble_vector(F_form)
             b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
             r = float(b.array[gdof])
             b.destroy()
+            if params.get("debug"):
+                print(f"    resid K/K0={K_try/K0:.5f} r={r:.4e} its={its}", flush=True)
             return r, its
 
-        # bracket on K: r(K) < 0 means the body must be pulled down to hold the opening
-        # (K too large); r > 0 means it must be pushed open (K too small).
+        # Root of r(K) at fixed opening. r > 0: K too small (node must be pushed open);
+        # r < 0 or no converged solution: K too large. Bracket, then Illinois/bisection.
         K_a = state["K"]
         r_a, its_a = resid(K_a)
         u_a = u.x.array.copy()
         if r_a is None:
             print(f"[stop] solve failed at x_c/R0={xc/R0:.3f}", flush=True)
             break
-        K_b, r_b, u_b, its_b = None, None, None, None
-        step_k = dKg if r_a > 0 else -dKg
-        Kt = K_a
-        for _ in range(60):
-            Kt = Kt + step_k
-            r, its = resid(Kt)
-            if r is None:
-                step_k *= 0.5
-                Kt -= 2 * step_k
-                continue
-            if np.sign(r) != np.sign(r_a):
-                K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
-                break
-            K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
-            step_k *= 1.5
-        if K_b is None:
+        K_b, r_b, u_b, its_b = None, None, None, 0
+        if r_a < 0:  # crack already further than x_c at current K: step K down
+            K_b, r_b, u_b, its_b = K_a, r_a, u_a, its_a
+            K_a, r_a = None, None
+            Kt = K_b - dKg
+            for _ in range(40):
+                r, its = resid(Kt)
+                if r is not None and r > 0:
+                    K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+                    break
+                if r is not None:
+                    K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
+                Kt -= dKg; dKg *= 2
+        else:
+            Kt = K_a + dKg
+            for _ in range(40):
+                r, its = resid(Kt)
+                if r is None or r < 0:
+                    K_b, r_b = Kt, r
+                    if r is not None:
+                        u_b, its_b = u.x.array.copy(), its
+                    break
+                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+                Kt = K_a + 2 * (K_a - state["K"]) + dKg
+        if K_a is None or K_b is None:
             print(f"[stop] no bracket at x_c/R0={xc/R0:.3f}", flush=True)
             break
-        for _ in range(50):
-            if abs(K_b - K_a) < params["Ktol"] * K0:
+        side = 0
+        for _ in range(60):
+            if abs(K_b - K_a) < params["Ktol"] * K0 or abs(r_a) < params["rtol"] or (r_b is not None and abs(r_b) < params["rtol"]):
                 break
-            Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
-            lo, hi = min(K_a, K_b), max(K_a, K_b)
-            Kt = min(max(Kt, lo + 0.1 * (hi - lo)), hi - 0.1 * (hi - lo))
-            r, its = resid(Kt)
-            if r is None:
-                Kt = 0.5 * (K_a + K_b); r, its = resid(Kt)
-                if r is None:
-                    break
-            if np.sign(r) == np.sign(r_a):
-                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+            if r_b is None:
+                Kt = 0.5 * (K_a + K_b)
             else:
-                K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
+                Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
+                lo, hi = min(K_a, K_b), max(K_a, K_b)
+                Kt = min(max(Kt, lo + 0.05 * (hi - lo)), hi - 0.05 * (hi - lo))
+            r, its = resid(Kt)
+            if r is not None and r > 0:
+                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+                if side == 1 and r_b is not None:
+                    r_b *= 0.5
+                side = 1
+            else:
+                K_b, r_b = Kt, r
+                if r is not None:
+                    u_b, its_b = u.x.array.copy(), its
+                    if side == -1:
+                        r_a *= 0.5
+                side = -1
+        if r_b is None or u_b is None:
+            r_b = np.inf
         Kst = K_a if abs(r_a) <= abs(r_b) else K_b
         u.x.array[:] = u_a if Kst == K_a else u_b
         dKg = max(abs(Kst - state["K"]), 2e-3 * K0)
@@ -386,7 +409,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4)
+                dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
