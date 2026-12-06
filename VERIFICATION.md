@@ -31,7 +31,7 @@ an early plateau is expected for moderate σ̂/σ_Y; it is not an error.
 
 Reading:
 1. **Locking matters.** Plain P2 under-predicts amplification near the asymptote (1.39 vs ≈ 1.6 at 2.75); the
-   locking-free P2–P1 run reaches the T&H level at 2.75. Use P2–P1 (`--mixed`) from now on.
+   locking-free P2–P1 run reaches and slightly exceeds the T&H level at 2.75 (1.72 vs ≈ 1.6), part of which may be the initiation offset in item 2. Use P2–P1 (`--mixed`) from now on.
 2. **Initiation is ~10% high in both formulations** (T&H: K0). Unexplained. Candidates: (i) T&H is finite strain, ours
    small strain (blunting changes near-tip constraint); (ii) the initiation step jumps the tip opening from λ = 0.5 to 1
    in one controlled step; (iii) a J-integral check on near and far contours at initiation would separate a
