@@ -1,4 +1,4 @@
-# Polymer network architecture → fracture (quasi-static and spall): computations
+# EML_Polymer_Fracture — polymer network architecture → fracture (quasi-static and spall): computations
 
 Research code for an Extreme Mechanics Letters special-issue study (in preparation).
 Mechanics first, ML later: nothing here is validated against experiment yet.
@@ -20,3 +20,4 @@ Mechanics first, ML later: nothing here is validated against experiment yet.
 conda env create -f environment.yml   # or micromamba
 python ssy/ssy_cohesive.py --shat 2.5 --out runs/TH_s2.5
 ```
+- `data/verification/` — run histories (CSV) and parameters (JSON) behind VERIFICATION.md.
