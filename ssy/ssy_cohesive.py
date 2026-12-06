@@ -1,0 +1,401 @@
+"""Small-scale-yielding (SSY) boundary-layer model of mode-I crack growth.
+
+Half model (y >= 0) of a plane-strain crack along y = 0, x < 0. The ligament
+x > 0 carries a trapezoidal cohesive law (Tvergaard & Hutchinson 1992). The
+outer semicircle r = R carries the remote mode-I K displacement field. The bulk
+is J2 elastic-plastic with linear isotropic hardening (H = 0: perfect plasticity),
+small strain, integrated by closed-form radial return written in UFL, so the
+Jacobian is the consistent tangent.
+
+Units: sigma_Y = 1, Gamma0 = 1. Lengths are in Gamma0/sigma_Y.
+
+This is verification code (step 1 of 13_Prior_Work_Check_and_Computation_Plan).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import ufl
+import basix.ufl
+import gmsh
+from mpi4py import MPI
+from petsc4py import PETSc
+from dolfinx import fem, default_scalar_type
+from dolfinx.fem.petsc import NonlinearProblem
+from dolfinx.io import gmsh as gmshio
+
+LIG, FACE, OUTER = 1, 2, 3
+
+
+# ----------------------------------------------------------------------------- mesh
+def build_mesh(R: float, Lg: float, h: float, H_band: float, comm=MPI.COMM_WORLD):
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.model.add("ssy")
+    occ = gmsh.model.occ
+    p_left = occ.addPoint(-R, 0, 0)
+    p_tip = occ.addPoint(0, 0, 0)
+    p_right = occ.addPoint(R, 0, 0)
+    p_top = occ.addPoint(0, R, 0)
+    l_face = occ.addLine(p_left, p_tip)
+    l_lig = occ.addLine(p_tip, p_right)
+    arc1 = occ.addCircleArc(p_right, p_tip, p_top)
+    arc2 = occ.addCircleArc(p_top, p_tip, p_left)
+    arc = [arc1, arc2]
+    loop = occ.addCurveLoop([l_face, l_lig, arc1, arc2])
+    surf = occ.addPlaneSurface([loop])
+    occ.synchronize()
+    gmsh.model.addPhysicalGroup(2, [surf], 1, name="bulk")
+    gmsh.model.addPhysicalGroup(1, [l_lig], LIG, name="ligament")
+    gmsh.model.addPhysicalGroup(1, [l_face], FACE, name="crackface")
+    gmsh.model.addPhysicalGroup(1, arc, OUTER, name="outer")
+
+    # fine band along the growth region, graded outward
+    f_box = gmsh.model.mesh.field.add("Box")
+    gmsh.model.mesh.field.setNumber(f_box, "VIn", h)
+    gmsh.model.mesh.field.setNumber(f_box, "VOut", R / 15)
+    gmsh.model.mesh.field.setNumber(f_box, "XMin", -2 * H_band)
+    gmsh.model.mesh.field.setNumber(f_box, "XMax", Lg + 2 * H_band)
+    gmsh.model.mesh.field.setNumber(f_box, "YMin", 0.0)
+    gmsh.model.mesh.field.setNumber(f_box, "YMax", H_band)
+    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 40 * H_band)
+    # geometric growth away from the band
+    f_dist = gmsh.model.mesh.field.add("Distance")
+    gmsh.model.mesh.field.setNumbers(f_dist, "PointsList", [p_tip])
+    f_th = gmsh.model.mesh.field.add("MathEval")
+    gmsh.model.mesh.field.setString(f_th, "F", f"{h} + 0.12*F{f_dist}")
+    f_min = gmsh.model.mesh.field.add("Min")
+    gmsh.model.mesh.field.setNumbers(f_min, "FieldsList", [f_box, f_th])
+    gmsh.model.mesh.field.setAsBackgroundMesh(f_min)
+    gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+    gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
+    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
+    gmsh.option.setNumber("Mesh.Algorithm", 6)
+    gmsh.model.mesh.generate(2)
+    data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=2)
+    gmsh.finalize()
+    return data.mesh, data.facet_tags
+
+
+# ----------------------------------------------------------------------------- model
+def run(params: dict, outdir: Path):
+    comm = MPI.COMM_WORLD
+    E, nu = params["E"], params["nu"]
+    sY, Hh = 1.0, params["H"]
+    Gam0 = 1.0
+    shat = params["shat"]  # sigma_hat / sigma_Y
+    l1, l2 = params["lam1"], params["lam2"]
+    elastic = params.get("elastic", False)
+
+    mu = E / (2 * (1 + nu))
+    lmbda = E * nu / ((1 + nu) * (1 - 2 * nu))
+    Ep = E / (1 - nu**2)
+    K0 = math.sqrt(Ep * Gam0)
+    R0 = Ep * Gam0 / (3 * math.pi * sY**2)  # (1/3pi) E Gamma0 / ((1-nu^2) sigma_Y^2)
+    dc = 2 * Gam0 / (shat * (1 - l1 + l2))  # Gamma0 = 1/2 shat dc (1 - l1 + l2)
+
+    R = params["R_over_R0"] * R0
+    Lg = params["Lg_over_R0"] * R0
+    h = params["h_over_R0"] * R0
+    msh, ft = build_mesh(R, Lg, h, H_band=params["band_over_R0"] * R0)
+    gdim = 2
+
+    V = fem.functionspace(msh, ("Lagrange", 2, (gdim,)))
+    V1, map1 = V.sub(1).collapse()
+    map1 = np.asarray(map1, dtype=np.int64).ravel()
+    u = fem.Function(V, name="u")
+    v = ufl.TestFunction(V)
+
+    qdeg = 2
+    Qe_t = basix.ufl.quadrature_element(msh.basix_cell(), value_shape=(3, 3), degree=qdeg)
+    Qe_s = basix.ufl.quadrature_element(msh.basix_cell(), value_shape=(), degree=qdeg)
+    QT, QS = fem.functionspace(msh, Qe_t), fem.functionspace(msh, Qe_s)
+    ep_n = fem.Function(QT)  # plastic strain (3x3, plane strain)
+    p_n = fem.Function(QS)  # equivalent plastic strain
+    dx = ufl.Measure("dx", domain=msh, metadata={"quadrature_degree": qdeg, "quadrature_scheme": "default"})
+    ds = ufl.Measure("ds", domain=msh, subdomain_data=ft, metadata={"quadrature_degree": 6})
+
+    def eps3(w):
+        e = ufl.sym(ufl.grad(w))
+        return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
+
+    I3 = ufl.Identity(3)
+    eps_e_tr = eps3(u) - ep_n
+    sig_tr = lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr
+    s_tr = ufl.dev(sig_tr)
+    q_tr = ufl.sqrt(1.5 * ufl.inner(s_tr, s_tr) + 1e-20)
+    if elastic:
+        dp = 0 * q_tr
+    else:
+        sY_c = fem.Constant(msh, default_scalar_type(1e6))  # first step elastic, then sigma_Y
+        f_tr = q_tr - (sY_c + Hh * p_n)
+        dp = ufl.max_value(f_tr, 0) / (3 * mu + Hh)
+    nflow = 1.5 * s_tr / q_tr
+    sig = sig_tr - 2 * mu * dp * nflow
+
+    # cohesive law on the ligament, opening delta = 2 u_y (half model)
+    lam_max = fem.Function(V1)
+    lam_max.x.array[:] = 1e-8
+    lam = 2 * u[1] / dc
+    lam_e = ufl.max_value(lam, lam_max)
+
+    def T_env(x):
+        return ufl.conditional(
+            ufl.lt(x, l1), shat * x / l1,
+            ufl.conditional(ufl.lt(x, l2), shat,
+                            ufl.conditional(ufl.lt(x, 1.0), shat * (1 - x) / (1 - l2), 0.0)))
+
+    T = T_env(lam_e) * lam / lam_e
+    F = ufl.inner(sig, eps3(v)) * dx + T * v[1] * ds(LIG)
+
+    # remote K field (unit K)
+    kappa = 3 - 4 * nu
+
+    def kfield(x):
+        r = np.sqrt(x[0] ** 2 + x[1] ** 2)
+        th = np.arctan2(x[1], x[0])
+        c = np.sqrt(r / (2 * np.pi)) / (2 * mu)
+        ux = c * np.cos(th / 2) * (kappa - 1 + 2 * np.sin(th / 2) ** 2)
+        uy = c * np.sin(th / 2) * (kappa + 1 - 2 * np.cos(th / 2) ** 2)
+        return np.vstack([ux, uy])
+
+    u_unit = fem.Function(V)
+    u_unit.interpolate(kfield)
+    u_bc = fem.Function(V)
+    outer_facets = ft.find(OUTER)
+    dofs_out = fem.locate_dofs_topological(V, gdim - 1, outer_facets)
+    bc = fem.dirichletbc(u_bc, dofs_out)
+
+    opts = {
+        "snes_type": "newtonls",
+        "snes_linesearch_type": params.get("ls", "bt"),
+        "snes_rtol": 1e-9,
+        "snes_atol": 1e-9,
+        "snes_max_it": params.get("maxit", 25),
+        **({"snes_monitor": None} if params.get("debug") else {}),
+        "ksp_type": "preonly",
+        "pc_type": "lu",
+        "pc_factor_mat_solver_type": "mumps",
+    }
+    problem = NonlinearProblem(F, u, bcs=[bc], petsc_options_prefix="ssy_", petsc_options=opts)
+
+    # history update expressions
+    ep_new = fem.Expression(ep_n + dp * nflow, QT.element.interpolation_points)
+    p_new = fem.Expression(p_n + dp, QS.element.interpolation_points)
+
+    # ligament dofs of V1 for crack-tip tracking
+    xV1 = V1.tabulate_dof_coordinates()
+    on_lig = np.where((np.abs(xV1[:, 1]) < 1e-9 * R) & (xV1[:, 0] > -1e-12))[0]
+
+    def tip_positions():
+        lm = lam_max.x.array[on_lig]
+        xs = xV1[on_lig, 0]
+        sep = xs[lm >= 0.99]
+        a = sep.max() if sep.size else 0.0
+        proc = xs[lm >= l1]
+        zone = proc.max() if proc.size else 0.0
+        return a, zone
+
+    ncell = msh.topology.index_map(2).size_global
+    info = dict(params, K0=K0, R0=R0, dc=dc, R=R, Lg=Lg, h=h, ncells=ncell, ndofs=V.dofmap.index_map.size_global * 2)
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "info.json").write_text(json.dumps(info, indent=2))
+    print(f"[mesh] cells={ncell} dofs={info['ndofs']} R0={R0:.2f} h={h:.3f} dc={dc:.4f}", flush=True)
+
+    t0 = time.time()
+    rows = []
+    state = dict(K=0.0, du=None, dK=None)
+    lig_order = on_lig[np.argsort(xV1[on_lig, 0])]
+    lig_x = xV1[lig_order, 0]
+
+    def trial(K_try):
+        """Solve at K_try starting from the accepted state; return (ok, its)."""
+        K_s = state["K"]
+        if state["du"] is None:
+            u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
+        else:
+            u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
+        u_bc.x.array[:] = K_try * u_unit.x.array
+        try:
+            problem.solve()
+            reason = problem.solver.getConvergedReason()
+            its = problem.solver.getIterationNumber()
+        except Exception:
+            reason, its = -1, 99
+        return reason > 0, its
+
+    def accept(K_new, its, mode):
+        state["du"] = u.x.array - u_state
+        state["dK"] = K_new - state["K"]
+        state["K"] = K_new
+        ep_tmp = fem.Function(QT); ep_tmp.interpolate(ep_new)
+        p_tmp = fem.Function(QS); p_tmp.interpolate(p_new)
+        ep_n.x.array[:] = ep_tmp.x.array
+        p_n.x.array[:] = p_tmp.x.array
+        uy = u.x.array[map1]
+        lam_max.x.array[:] = np.maximum(lam_max.x.array, 2 * uy / dc)
+        u_state[:] = u.x.array
+        a, zone = tip_positions()
+        rows.append(dict(step=len(rows) + 1, mode=mode, K_over_K0=K_new / K0, da_over_R0=a / R0,
+                         zone_over_R0=zone / R0, pmax=float(p_n.x.array.max()), newton=its))
+        if (not elastic) and sY_c.value > 2 * sY:
+            sY_c.value = sY
+        return a
+
+    u_state = u.x.array.copy()
+    Kmax = params["Kmax_over_K0"] * K0
+
+    # ---- phase A: K control until the tip opening reaches lam_switch
+    dK = params["dK0"] * K0
+    lam_tip = lambda: 2 * u.x.array[map1][lig_order[0]] / dc
+    while state["K"] < Kmax:
+        K_try = state["K"] + dK
+        ok, its = trial(K_try)
+        if not ok:
+            u.x.array[:] = u_state
+            dK *= 0.5
+            if dK < 1e-5 * K0:
+                break
+            continue
+        if lam_tip() > params["lam_switch"] and dK > 2e-3 * K0:
+            u.x.array[:] = u_state
+            dK *= 0.5
+            continue
+        accept(K_try, its, "K")
+        if lam_tip() > params["lam_switch"]:
+            break
+        if its <= 4:
+            dK = min(dK * 1.5, params["dK0"] * K0)
+    print(f"[{time.time()-t0:7.1f}s] phase A end K/K0={state['K']/K0:.4f} lam_tip={lam_tip():.3f}", flush=True)
+
+    # ---- phase B: local-opening control. For each ligament node x_c in turn, the
+    # opening there is prescribed (lam = 1, fully separated) and K is found such that
+    # the node is in equilibrium (zero residual at that dof). This traces stable and
+    # unstable (snap-through under K control) parts of the R-curve alike.
+    from dolfinx.fem.petsc import assemble_vector
+    F_form = fem.form(F)
+    stride = params["stride"]
+    dKg = 0.01 * K0
+    for j in range(0, len(lig_x), stride):
+        xc = lig_x[j]
+        if xc >= 0.95 * Lg or state["K"] >= Kmax:
+            break
+        idx = lig_order[j]
+        gdof = int(map1[idx])  # index in u.x.array (blocked, bs=2)
+        if 2 * u_state[gdof] / dc >= 1.0:
+            continue
+        # combined BC: outer K field + prescribed opening at x_c
+        dofs_pt = fem.locate_dofs_geometrical(
+            (V.sub(1), V1), lambda x, xc=xc: np.isclose(x[0], xc, atol=1e-8 * R) & np.isclose(x[1], 0.0, atol=1e-8 * R))
+        assert dofs_pt[0].size == 1 and int(dofs_pt[0][0]) == gdof, (dofs_pt, gdof)
+        u_pt = fem.Function(V1)
+        u_pt.x.array[:] = 0.5 * dc
+        bc_pt = fem.dirichletbc(u_pt, dofs_pt, V.sub(1))
+        prob2 = NonlinearProblem(F, u, bcs=[bc, bc_pt], petsc_options_prefix=f"ssyB{j}_", petsc_options=opts)
+
+        def resid(K_try):
+            K_s = state["K"]
+            if state["du"] is None or state["dK"] == 0:
+                u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
+            else:
+                u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
+            u_bc.x.array[:] = K_try * u_unit.x.array
+            u.x.array[gdof] = 0.5 * dc
+            try:
+                prob2.solve()
+                ok = prob2.solver.getConvergedReason() > 0
+                its = prob2.solver.getIterationNumber()
+            except Exception:
+                ok, its = False, 99
+            if not ok:
+                return None, its
+            b = assemble_vector(F_form)
+            b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+            r = float(b.array[gdof])
+            b.destroy()
+            return r, its
+
+        # bracket on K: r(K) < 0 means the body must be pulled down to hold the opening
+        # (K too large); r > 0 means it must be pushed open (K too small).
+        K_a = state["K"]
+        r_a, its_a = resid(K_a)
+        u_a = u.x.array.copy()
+        if r_a is None:
+            print(f"[stop] solve failed at x_c/R0={xc/R0:.3f}", flush=True)
+            break
+        K_b, r_b, u_b, its_b = None, None, None, None
+        step_k = dKg if r_a > 0 else -dKg
+        Kt = K_a
+        for _ in range(60):
+            Kt = Kt + step_k
+            r, its = resid(Kt)
+            if r is None:
+                step_k *= 0.5
+                Kt -= 2 * step_k
+                continue
+            if np.sign(r) != np.sign(r_a):
+                K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
+                break
+            K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+            step_k *= 1.5
+        if K_b is None:
+            print(f"[stop] no bracket at x_c/R0={xc/R0:.3f}", flush=True)
+            break
+        for _ in range(50):
+            if abs(K_b - K_a) < params["Ktol"] * K0:
+                break
+            Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
+            lo, hi = min(K_a, K_b), max(K_a, K_b)
+            Kt = min(max(Kt, lo + 0.1 * (hi - lo)), hi - 0.1 * (hi - lo))
+            r, its = resid(Kt)
+            if r is None:
+                Kt = 0.5 * (K_a + K_b); r, its = resid(Kt)
+                if r is None:
+                    break
+            if np.sign(r) == np.sign(r_a):
+                K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
+            else:
+                K_b, r_b, u_b, its_b = Kt, r, u.x.array.copy(), its
+        Kst = K_a if abs(r_a) <= abs(r_b) else K_b
+        u.x.array[:] = u_a if Kst == K_a else u_b
+        dKg = max(abs(Kst - state["K"]), 2e-3 * K0)
+        a = accept(Kst, its_a, "a")
+        del prob2
+        if len(rows) % 5 == 0:
+            print(f"[{time.time()-t0:7.1f}s] xc/R0={xc/R0:.3f} K/K0={Kst/K0:.4f} da/R0={a/R0:.3f}", flush=True)
+            _write(rows, outdir)
+    _write(rows, outdir)
+    print(f"[done] {time.time()-t0:.1f}s, {len(rows)} steps", flush=True)
+    return rows
+
+
+def _write(rows, outdir):
+    if not rows:
+        return
+    with open(outdir / "history.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+DEFAULTS = dict(debug=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
+                R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
+                dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4)
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    for k, v in DEFAULTS.items():
+        if isinstance(v, bool):
+            ap.add_argument(f"--{k}", action="store_true")
+        else:
+            ap.add_argument(f"--{k}", type=type(v), default=v)
+    ap.add_argument("--out", type=str, required=True)
+    a = vars(ap.parse_args())
+    out = Path(a.pop("out"))
+    run(a, out)
