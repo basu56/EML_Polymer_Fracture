@@ -106,11 +106,26 @@ def run(params: dict, outdir: Path):
     msh, ft = build_mesh(R, Lg, h, H_band=params["band_over_R0"] * R0)
     gdim = 2
 
-    V = fem.functionspace(msh, ("Lagrange", 2, (gdim,)))
-    V1, map1 = V.sub(1).collapse()
+    mixed = params.get("mixed", False)
+    Ve = basix.ufl.element("Lagrange", msh.basix_cell(), 2, shape=(gdim,))
+    if mixed:
+        # Taylor-Hood P2-P1 displacement-pressure: locking-free for incompressible plastic flow
+        Pe = basix.ufl.element("Lagrange", msh.basix_cell(), 1)
+        W = fem.functionspace(msh, basix.ufl.mixed_element([Ve, Pe]))
+        WU = W.sub(0)
+        u = fem.Function(W, name="w")
+        uu, pr = ufl.split(u)
+        v, qv = ufl.TestFunctions(W)
+    else:
+        W = fem.functionspace(msh, Ve)
+        WU = W
+        u = fem.Function(W, name="u")
+        uu = u
+        v = ufl.TestFunction(W)
+    V = W  # space of the unknown
+    Vc, mapU = WU.collapse() if mixed else (W, None)
+    V1, map1 = WU.sub(1).collapse()
     map1 = np.asarray(map1, dtype=np.int64).ravel()
-    u = fem.Function(V, name="u")
-    v = ufl.TestFunction(V)
 
     qdeg = 2
     Qe_t = basix.ufl.quadrature_element(msh.basix_cell(), value_shape=(3, 3), degree=qdeg)
@@ -126,9 +141,14 @@ def run(params: dict, outdir: Path):
         return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
 
     I3 = ufl.Identity(3)
-    eps_e_tr = eps3(u) - ep_n
-    sig_tr = lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr
-    s_tr = ufl.dev(sig_tr)
+    eps_e_tr = eps3(uu) - ep_n
+    Kb = lmbda + 2 * mu / 3
+    if mixed:
+        s_tr = 2 * mu * ufl.dev(eps_e_tr)
+        sig_tr = s_tr + pr * I3
+    else:
+        sig_tr = lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr
+        s_tr = ufl.dev(sig_tr)
     q_tr = ufl.sqrt(1.5 * ufl.inner(s_tr, s_tr) + 1e-20)
     if elastic:
         dp = 0 * q_tr
@@ -142,7 +162,7 @@ def run(params: dict, outdir: Path):
     # cohesive law on the ligament, opening delta = 2 u_y (half model)
     lam_max = fem.Function(V1)
     lam_max.x.array[:] = 1e-8
-    lam = 2 * u[1] / dc
+    lam = 2 * uu[1] / dc
     lam_e = ufl.max_value(lam, lam_max)
 
     def T_env(x):
@@ -153,6 +173,8 @@ def run(params: dict, outdir: Path):
 
     T = T_env(lam_e) * lam / lam_e
     F = ufl.inner(sig, eps3(v)) * dx + T * v[1] * ds(LIG)
+    if mixed:
+        F = F + (ufl.tr(eps3(uu)) - pr / Kb) * qv * dx
 
     # remote K field (unit K)
     kappa = 3 - 4 * nu
@@ -165,12 +187,25 @@ def run(params: dict, outdir: Path):
         uy = c * np.sin(th / 2) * (kappa + 1 - 2 * np.cos(th / 2) ** 2)
         return np.vstack([ux, uy])
 
-    u_unit = fem.Function(V)
-    u_unit.interpolate(kfield)
-    u_bc = fem.Function(V)
+    u_unitV = fem.Function(Vc)
+    u_unitV.interpolate(kfield)
+    u_unit = fem.Function(W)  # predictor in the full unknown space
+    if mixed:
+        u_unit.x.array[mapU] = u_unitV.x.array
+        Pc, mapP = W.sub(1).collapse()
+        ptmp = fem.Function(Pc)
+        ptmp.interpolate(fem.Expression(Kb * ufl.div(u_unitV), Pc.element.interpolation_points))
+        u_unit.x.array[np.asarray(mapP)] = ptmp.x.array
+    else:
+        u_unit.x.array[:] = u_unitV.x.array
+    u_bc = fem.Function(Vc)
     outer_facets = ft.find(OUTER)
-    dofs_out = fem.locate_dofs_topological(V, gdim - 1, outer_facets)
-    bc = fem.dirichletbc(u_bc, dofs_out)
+    if mixed:
+        dofs_out = fem.locate_dofs_topological((WU, Vc), gdim - 1, outer_facets)
+        bc = fem.dirichletbc(u_bc, dofs_out, WU)
+    else:
+        dofs_out = fem.locate_dofs_topological(W, gdim - 1, outer_facets)
+        bc = fem.dirichletbc(u_bc, dofs_out)
 
     opts = {
         "snes_type": "newtonls",
@@ -203,7 +238,7 @@ def run(params: dict, outdir: Path):
         return a, zone
 
     ncell = msh.topology.index_map(2).size_global
-    info = dict(params, K0=K0, R0=R0, dc=dc, R=R, Lg=Lg, h=h, ncells=ncell, ndofs=V.dofmap.index_map.size_global * 2)
+    info = dict(params, K0=K0, R0=R0, dc=dc, R=R, Lg=Lg, h=h, ncells=ncell, ndofs=V.dofmap.index_map.size_global * V.dofmap.index_map_bs)
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "info.json").write_text(json.dumps(info, indent=2))
     print(f"[mesh] cells={ncell} dofs={info['ndofs']} R0={R0:.2f} h={h:.3f} dc={dc:.4f}", flush=True)
@@ -221,7 +256,7 @@ def run(params: dict, outdir: Path):
             u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
         else:
             u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
-        u_bc.x.array[:] = K_try * u_unit.x.array
+        u_bc.x.array[:] = K_try * u_unitV.x.array
         try:
             problem.solve()
             reason = problem.solver.getConvergedReason()
@@ -292,11 +327,11 @@ def run(params: dict, outdir: Path):
             continue
         # combined BC: outer K field + prescribed opening at x_c
         dofs_pt = fem.locate_dofs_geometrical(
-            (V.sub(1), V1), lambda x, xc=xc: np.isclose(x[0], xc, atol=1e-8 * R) & np.isclose(x[1], 0.0, atol=1e-8 * R))
+            (WU.sub(1), V1), lambda x, xc=xc: np.isclose(x[0], xc, atol=1e-8 * R) & np.isclose(x[1], 0.0, atol=1e-8 * R))
         assert dofs_pt[0].size == 1 and int(dofs_pt[0][0]) == gdof, (dofs_pt, gdof)
         u_pt = fem.Function(V1)
         lam_box = [1.0]
-        bc_pt = fem.dirichletbc(u_pt, dofs_pt, V.sub(1))
+        bc_pt = fem.dirichletbc(u_pt, dofs_pt, WU.sub(1))
         prob2 = NonlinearProblem(F, u, bcs=[bc, bc_pt], petsc_options_prefix=f"ssyB{j}_", petsc_options=opts)
 
         def resid(K_try):
@@ -305,7 +340,7 @@ def run(params: dict, outdir: Path):
                 u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
             else:
                 u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
-            u_bc.x.array[:] = K_try * u_unit.x.array
+            u_bc.x.array[:] = K_try * u_unitV.x.array
             u_pt.x.array[:] = 0.5 * dc * lam_box[0]
             u.x.array[gdof] = 0.5 * dc * lam_box[0]
             try:
@@ -429,7 +464,7 @@ def _write(rows, outdir):
         w.writerows(rows)
 
 
-DEFAULTS = dict(debug=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
+DEFAULTS = dict(debug=False, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
