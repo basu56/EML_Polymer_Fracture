@@ -15,7 +15,7 @@ Labels: **[V]** verification, **[Val]** validation, **[I]** interpretation.
 - **Arc-length growth control (`--control arc`).** K becomes an unknown, the summed opening of the unseparated ligament nodes within `arc_window` R0 of the tip is prescribed, and a bordered Newton solves the pair.
 - **Other code changes.** Rejection and logging of unconverged roots, the `--deformation` control, power-law hardening `--N`, rounded cohesive corners `--smooth_eps`, the ring J-integral, ParaView output, and R = 1000 R0 for growth runs.
 - **The developer's response to R1–R8,** and its proposed status: PASS WITH CAVEATS for σ̂/σ_Y ≤ 2.6.
-- **A decision reported by the development thread as Kutai's:** treat the flow-theory initiation offset as physical, normalise by K0, and add N = 0.1.
+- **Kutai's decision** (decision card, 01:08 UTC): treat the flow-theory initiation offset as physical, normalise by K0, and add N = 0.1.
 
 ## 2. Governing equations and assumptions examined
 
@@ -97,7 +97,7 @@ With hardening, the energy mismatch falls under refinement (5% to 1.7%), so the 
 - E/σ_Y = 300, against about 40 for epoxy.
 - σ̂ and Γ0 standing in for network architecture is a hypothesis.
 
-**Process.** The N = 0 normalisation decision is recorded as Kutai's in the development thread. I have not seen it in Kutai's own words. Kutai, please confirm.
+**Process.** I confirmed that Kutai picked the N = 0 normalisation option (offset treated as physical, normalise by K0, add N = 0.1) on the development thread's decision card, 2026-12-07 01:08 UTC.
 
 ## 6. Required corrections and conditions
 
