@@ -107,3 +107,20 @@
   - The main finding (network −2 to −3% at s = 3.0, N = 0.1) stands.
   - Its stated cause (pmax) is unsupported and contradicts Eq. 2's gain, so it must be replaced.
   - The rate section needs its premise stated.
+
+## Re-review (17:25Z): v0.2, commit `18c0424`
+- **M1 met.** The growth-weighted trapezoidal rule reproduces exactly: A = 1.095 / 1.206 / 1.419 / 1.837 at s = 2.25 / 2.5 / 2.75 / 3.0; 1.795 / 1.787 / 1.792 for n4 / n25 / h/2.
+  - My earlier "Δa-weighted" values used a left-point step rule: K just before the next node release, held over each node interval. That rule is biased high by sawtooth peaks.
+  - The trapezoid in K² against Δa is the energy-consistent choice.
+  - The statement that A(3.0) is still falling (1.91 over the preceding R0) is honest and required.
+- **M2 met:** the ledger is attributed to its configuration, locked elastic energy is included, the N = 0.1 ledger is flagged as a gap, and the mechanism is attributed to T&H.
+- **M3 met.**
+  - pmax is no longer used as a bound.
+  - The g-based inference (Δσ/σ_Y ≈ 1%, p ≈ 0.01) is stated and labelled. It checks: 8-chain at p = 0.01 with C_R = 0.3σ_Y gives about 0.3 × 3 × 0.01 ≈ 1% of σ_Y.
+  - The work-weighted measure is flagged as a gap.
+- **M4 met:** the result is stated as conditional on N = 0.1, and Table 1 now has the rubbery-only caveat and an N row.
+- **M5 met:** stick-slip, initiation and arrest are now in §2.
+- **M6 met:** the common-factor premise is stated and shown broken by Mayr's v (m_Y ∝ 1/σ_Y), and the direction is left to the unsourced σ̂ sensitivity.
+- **M7–M10 met:** the p_s check is now in the text (<0.5%), and R0 is now 3.5–7 µm.
+- **New, minor (M11, no re-review):** §3.5 still says "the largest amplification verified here, 1.91". Under the M1 convention this is 1.84. Change it.
+- **Status: PASS WITH CAVEATS.** v0.2 may go to Kutai once M11 is fixed. The caveats are the ones the manuscript itself lists: A(3.0) still drifting, the work-weighted measure pending, a_σ̂ unsourced, and the N = 0.1 conditionality.
