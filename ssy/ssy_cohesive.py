@@ -84,6 +84,114 @@ def build_mesh(R: float, Lg: float, h: float, H_band: float, comm=MPI.COMM_WORLD
 
 
 # ----------------------------------------------------------------------------- model
+def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mixed, elastic):
+    """Bulk constitutive update (small or finite strain J2, optional 8-chain network). Returns the stress for the
+    residual, its work-conjugate measure, the history update and helpers. Shared by the SSY model and by
+    tests/test_finite_homogeneous.py."""
+    def eps3(w):
+        e = ufl.sym(ufl.grad(w))
+        return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
+    sY_c = None
+    Jd = None
+    I3 = ufl.Identity(3)
+    Kb = lmbda + 2 * mu / 3
+    finite = params.get("finite", False)
+    if finite and not mixed:
+        raise ValueError("--finite requires --mixed")
+    Fn_hist = fem.Function(QT)  # finite strain: F at the last accepted state (history for the relative gradient)
+    if finite:
+        for f_ in (ep_n, epsn, Fn_hist):   # be_bar = I, F = I in the reference state
+            a_ = f_.x.array.reshape(-1, 9); a_[:] = 0.0; a_[:, [0, 4, 8]] = 1.0
+
+    def grad3(w):
+        g = ufl.grad(w)
+        return ufl.as_tensor([[g[0, 0], g[0, 1], 0], [g[1, 0], g[1, 1], 0], [0, 0, 0]])
+
+    if finite:
+        # Finite-strain J2 plasticity, multiplicative split, Simo (1988) / Simo & Hughes (1998) Box 9.1:
+        # isochoric elastic left Cauchy-Green tensor be_bar is the history (stored in ep_n, initial I);
+        # Kirchhoff stress tau = J p I + s, s = mu dev(be_bar); mixed pressure p = kappa/2 (J - 1/J).
+        # Elastic strains are small (sigma_Y/E = 0.003), so this hyperelastic form and the hypoelastic
+        # Jaumann form of T&H (their Eq. 2.1) coincide to O(sigma_Y/E).
+        Fd = I3 + grad3(uu)
+        Jd = ufl.det(Fd)
+        frel = Fd * ufl.inv(Fn_hist)
+        fbar = ufl.det(frel) ** (-1.0 / 3.0) * frel
+        be_tr = fbar * ep_n * fbar.T
+        s_tr = mu * ufl.dev(be_tr)
+        mu_eff = mu * ufl.tr(be_tr) / 3
+    else:
+        eps_e_tr = eps3(uu) - ep_n
+        if mixed:
+            s_tr = 2 * mu * ufl.dev(eps_e_tr)
+        else:
+            s_tr = ufl.dev(lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr)
+        mu_eff = mu
+    q_tr = ufl.sqrt(1.5 * ufl.inner(s_tr, s_tr) + 1e-20)
+    if elastic:
+        dp = 0 * q_tr
+    else:
+        sY_c = fem.Constant(msh, default_scalar_type(1e6))  # first step elastic, then sigma_Y
+        Nh = params.get("N", 0.0)
+        if Nh > 0:
+            # Power-law hardening as in Tvergaard & Hutchinson (1992), uniaxial:
+            #   eps = sigma/E (sigma <= sigma_Y),  eps = (sigma_Y/E)(sigma/sigma_Y)^(1/N) (sigma > sigma_Y),
+            # so the equivalent plastic strain at flow stress s is p(s) = (sY/E)[(s/sY)^(1/N) - s/sY].
+            # Radial return: find s with q_tr - s = 3 mu (p(s) - p_n). In w = (s/sY)^(1/N) the residual
+            # h(w) = (sY/E)(w - w^N) - p_n - (q_tr - sY w^N)/(3 mu) is increasing and convex for nu < 1/2,
+            # so Newton from w0 = (q_tr/sY)^(1/N) converges monotonically. 12 unrolled steps, each written
+            # without cancellation of the linear term; tests/test_powerlaw_return.py checks it vs brentq
+            # (max relative error 5e-13 for N = 0.05-0.2, q/s_n up to 30). Finite strain: mu -> mu_bar.
+            def p_of(sv):
+                return (sY_c / E) * ((sv / sY_c) ** (1.0 / Nh) - sv / sY_c)
+            qy = ufl.max_value(q_tr, sY_c)
+            yielding = ufl.gt(p_of(qy) - p_n, 0.0)
+            w = (qy / sY_c) ** (1.0 / Nh)
+            for _ in range(12):
+                wN = w ** Nh
+                dh = (sY_c / E) * (1 - Nh * wN / w) + sY_c * Nh * (wN / w) / (3 * mu_eff)
+                w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu_eff)) / dh
+            sv = sY_c * w ** Nh
+            dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu_eff), 0.0)
+        else:
+            f_tr = q_tr - (sY_c + Hh * p_n)
+            dp = ufl.max_value(f_tr, 0) / (3 * mu_eff + Hh)
+    nflow = 1.5 * s_tr / q_tr
+    if finite:
+        s_new = s_tr - 2 * mu_eff * dp * nflow
+        be_new = s_new / mu + ufl.tr(be_tr) / 3 * I3
+        tau = Jd * pr * I3 + s_new
+        CR = params.get("CR", 0.0)
+        if CR > 0:
+            # Two-structure glassy model (Level 2 choice; Boyce/Arruda-Boyce class): an 8-chain network spring in
+            # parallel with the intersegmental J2 element. Network Kirchhoff stress (Arruda & Boyce 1993):
+            #   tau_N = (C_R/3) (sqrt(n)/lam_ch) Linv(lam_ch/sqrt(n)) dev(b_bar),  lam_ch = sqrt(tr(b_bar)/3),
+            # C_R = nu k T (strand density), lam_L = sqrt(n) (strand length). b_bar is the total isochoric left
+            # Cauchy-Green tensor; elastic strains are O(sigma_Y/E) so it equals the plastic one to that order.
+            # Linv: Cohen (1991) Pade approximant x(3 - x^2)/(1 - x^2), argument capped at 0.995.
+            ncl = params["n_chain"]
+            Fbar_t = Jd ** (-1.0 / 3.0) * Fd
+            bbar_t = Fbar_t * Fbar_t.T
+            lam_ch = ufl.sqrt(ufl.tr(bbar_t) / 3)
+            xr = ufl.min_value(lam_ch / ufl.sqrt(ncl), 0.995)
+            beta = xr * (3 - xr ** 2) / (1 - xr ** 2)
+            tau = tau + (CR / 3) * (ufl.sqrt(ncl) / lam_ch) * beta * ufl.dev(bbar_t)
+        S_res = tau * ufl.inv(Fd).T          # first Piola-Kirchhoff stress P (residual and J-integral)
+        meas = Fd                            # work-conjugate measure for the stress-work density
+        hist_new = be_new
+        sig_cauchy = tau / Jd
+    else:
+        sig = (s_tr + pr * I3 if mixed else lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr) - 2 * mu * dp * nflow
+        S_res = sig
+        meas = eps3(uu)
+        hist_new = ep_n + dp * nflow
+        sig_cauchy = sig
+    sig = S_res
+    from types import SimpleNamespace
+    return SimpleNamespace(I3=I3, Kb=Kb, finite=finite, Fn_hist=Fn_hist, grad3=grad3, Jd=Jd, S_res=S_res, meas=meas,
+                           hist_new=hist_new, sig_cauchy=sig_cauchy, dp=dp, sY_c=sY_c, eps3=eps3)
+
+
 def run(params: dict, outdir: Path):
     comm = MPI.COMM_WORLD
     E, nu = params["E"], params["nu"]
@@ -157,84 +265,9 @@ def run(params: dict, outdir: Path):
         e = ufl.sym(ufl.grad(w))
         return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
 
-    I3 = ufl.Identity(3)
-    Kb = lmbda + 2 * mu / 3
-    finite = params.get("finite", False)
-    if finite and not mixed:
-        raise ValueError("--finite requires --mixed")
-    Fn_hist = fem.Function(QT)  # finite strain: F at the last accepted state (history for the relative gradient)
-    if finite:
-        for f_ in (ep_n, epsn, Fn_hist):   # be_bar = I, F = I in the reference state
-            a_ = f_.x.array.reshape(-1, 9); a_[:] = 0.0; a_[:, [0, 4, 8]] = 1.0
-
-    def grad3(w):
-        g = ufl.grad(w)
-        return ufl.as_tensor([[g[0, 0], g[0, 1], 0], [g[1, 0], g[1, 1], 0], [0, 0, 0]])
-
-    if finite:
-        # Finite-strain J2 plasticity, multiplicative split, Simo (1988) / Simo & Hughes (1998) Box 9.1:
-        # isochoric elastic left Cauchy-Green tensor be_bar is the history (stored in ep_n, initial I);
-        # Kirchhoff stress tau = J p I + s, s = mu dev(be_bar); mixed pressure p = kappa/2 (J - 1/J).
-        # Elastic strains are small (sigma_Y/E = 0.003), so this hyperelastic form and the hypoelastic
-        # Jaumann form of T&H (their Eq. 2.1) coincide to O(sigma_Y/E).
-        Fd = I3 + grad3(uu)
-        Jd = ufl.det(Fd)
-        frel = Fd * ufl.inv(Fn_hist)
-        fbar = ufl.det(frel) ** (-1.0 / 3.0) * frel
-        be_tr = fbar * ep_n * fbar.T
-        s_tr = mu * ufl.dev(be_tr)
-        mu_eff = mu * ufl.tr(be_tr) / 3
-    else:
-        eps_e_tr = eps3(uu) - ep_n
-        if mixed:
-            s_tr = 2 * mu * ufl.dev(eps_e_tr)
-        else:
-            s_tr = ufl.dev(lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr)
-        mu_eff = mu
-    q_tr = ufl.sqrt(1.5 * ufl.inner(s_tr, s_tr) + 1e-20)
-    if elastic:
-        dp = 0 * q_tr
-    else:
-        sY_c = fem.Constant(msh, default_scalar_type(1e6))  # first step elastic, then sigma_Y
-        Nh = params.get("N", 0.0)
-        if Nh > 0:
-            # Power-law hardening as in Tvergaard & Hutchinson (1992), uniaxial:
-            #   eps = sigma/E (sigma <= sigma_Y),  eps = (sigma_Y/E)(sigma/sigma_Y)^(1/N) (sigma > sigma_Y),
-            # so the equivalent plastic strain at flow stress s is p(s) = (sY/E)[(s/sY)^(1/N) - s/sY].
-            # Radial return: find s with q_tr - s = 3 mu (p(s) - p_n). In w = (s/sY)^(1/N) the residual
-            # h(w) = (sY/E)(w - w^N) - p_n - (q_tr - sY w^N)/(3 mu) is increasing and convex for nu < 1/2,
-            # so Newton from w0 = (q_tr/sY)^(1/N) converges monotonically. 12 unrolled steps, each written
-            # without cancellation of the linear term; tests/test_powerlaw_return.py checks it vs brentq
-            # (max relative error 5e-13 for N = 0.05-0.2, q/s_n up to 30). Finite strain: mu -> mu_bar.
-            def p_of(sv):
-                return (sY_c / E) * ((sv / sY_c) ** (1.0 / Nh) - sv / sY_c)
-            qy = ufl.max_value(q_tr, sY_c)
-            yielding = ufl.gt(p_of(qy) - p_n, 0.0)
-            w = (qy / sY_c) ** (1.0 / Nh)
-            for _ in range(12):
-                wN = w ** Nh
-                dh = (sY_c / E) * (1 - Nh * wN / w) + sY_c * Nh * (wN / w) / (3 * mu_eff)
-                w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu_eff)) / dh
-            sv = sY_c * w ** Nh
-            dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu_eff), 0.0)
-        else:
-            f_tr = q_tr - (sY_c + Hh * p_n)
-            dp = ufl.max_value(f_tr, 0) / (3 * mu_eff + Hh)
-    nflow = 1.5 * s_tr / q_tr
-    if finite:
-        s_new = s_tr - 2 * mu_eff * dp * nflow
-        be_new = s_new / mu + ufl.tr(be_tr) / 3 * I3
-        tau = Jd * pr * I3 + s_new
-        S_res = tau * ufl.inv(Fd).T          # first Piola-Kirchhoff stress P (residual and J-integral)
-        meas = Fd                            # work-conjugate measure for the stress-work density
-        hist_new = be_new
-        sig_cauchy = tau / Jd
-    else:
-        sig = (s_tr + pr * I3 if mixed else lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr) - 2 * mu * dp * nflow
-        S_res = sig
-        meas = eps3(uu)
-        hist_new = ep_n + dp * nflow
-        sig_cauchy = sig
+    C_ = constitutive(msh, uu, pr if mixed else None, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mixed, elastic)
+    I3, Kb, finite, Fn_hist, grad3, Jd = C_.I3, C_.Kb, C_.finite, C_.Fn_hist, C_.grad3, C_.Jd
+    S_res, meas, hist_new, sig_cauchy, dp, sY_c = C_.S_res, C_.meas, C_.hist_new, C_.sig_cauchy, C_.dp, C_.sY_c
     sig = S_res
 
     # cohesive law on the ligament, opening delta = 2 u_y (half model)
@@ -471,6 +504,16 @@ def run(params: dict, outdir: Path):
     if finite:
         _Jn = ufl.det(epsn)
         _psi_n = 0.5 * mu * (ufl.tr(ep_n) - 3) + 0.25 * Kb * (_Jn ** 2 - 1 - 2 * ufl.ln(_Jn))
+        if params.get("CR", 0.0) > 0:
+            # 8-chain free energy (Arruda & Boyce 1993): C_R n [x beta + ln(beta / sinh beta)] - value at x0 = 1/sqrt(n)
+            _ncl = params["n_chain"]; _CR = params["CR"]
+            _Fb = _Jn ** (-1.0 / 3.0) * epsn
+            _lc = ufl.sqrt(ufl.tr(_Fb * _Fb.T) / 3)
+            def _w8(lc):
+                x_ = ufl.min_value(lc / ufl.sqrt(_ncl), 0.995)
+                b_ = x_ * (3 - x_ ** 2) / (1 - x_ ** 2)
+                return _CR * _ncl * (x_ * b_ + ufl.ln(b_ / ufl.sinh(b_)))
+            _psi_n = _psi_n + _w8(_lc) - _w8(ufl.as_ufl(1.0) + 0 * _lc)
     else:
         _psi_n = _psi(sig_n)
     E_forms = dict(Uel=fem.form(_psi_n * dx), Wst=fem.form(W_n * dx),
@@ -921,7 +964,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", finite=False, true_traction=False, unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", finite=False, true_traction=False, CR=0.0, n_chain=25.0, unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
