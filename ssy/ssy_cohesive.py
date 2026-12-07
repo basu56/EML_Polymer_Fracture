@@ -187,10 +187,19 @@ def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mix
                 for _ in range(params.get("vp_its", 8)):
                     ez = ufl.exp(z); pv = p_n + ez
                     sfv = sf(pv); dsf = -sY_c * d_s / p_s * ufl.exp(-pv / p_s)
-                    X = ez / tau_r * ufl.sinh(sfv / sc)
-                    dX = X + ez / tau_r * ufl.cosh(sfv / sc) * dsf / sc * ez
-                    rr = q_tr - 3 * mu_eff * ez - sc * ufl.ln(X + ufl.sqrt(X * X + 1))
-                    dr = -3 * mu_eff * ez - sc * dX / ufl.sqrt(X * X + 1)
+                    # log-space evaluation (sinh overflows for sigma_f/sc ~ 1e7 in the elastic first step):
+                    #   ln X = z - ln(Lambda dt) + a + ln((1 - e^{-2a})/2),  a = sigma_f/sc
+                    #   asinh X = ln X + ln(1 + sqrt(1 + X^-2))  (ln X >= 0),  ln(X + sqrt(X^2 + 1))  (ln X < 0)
+                    a_ = sfv / sc; e2a = ufl.exp(-2 * a_)
+                    lnX = z - ufl.ln(tau_r) + a_ + ufl.ln((1 - e2a) / 2)
+                    hi, lo = ufl.max_value(lnX, 0.0), ufl.min_value(lnX, 0.0)
+                    Xlo = ufl.exp(lo)
+                    ash = ufl.conditional(ufl.ge(lnX, 0.0), hi + ufl.ln(1 + ufl.sqrt(1 + ufl.exp(-2 * hi))),
+                                          ufl.ln(Xlo + ufl.sqrt(Xlo * Xlo + 1)))
+                    frac = ufl.conditional(ufl.ge(lnX, 0.0), 1 / ufl.sqrt(1 + ufl.exp(-2 * hi)), Xlo / ufl.sqrt(1 + Xlo * Xlo))
+                    dlnX = 1 + dsf / sc * (1 + e2a) / (1 - e2a) * ez
+                    rr = q_tr - 3 * mu_eff * ez - sc * ash
+                    dr = -3 * mu_eff * ez - sc * dlnX * frac
                     z = ufl.min_value(ufl.max_value(z - rr / dr, -60.0), ufl.ln(q_tr / (3 * mu_eff)) + 1e-12)
                 dp = ufl.exp(z)
             z = ufl.min_value(ufl.ln(tau_r) + ufl.ln(q_tr / sf(p_n)) / m_v, ufl.ln(q_tr / (3 * mu_eff)))
