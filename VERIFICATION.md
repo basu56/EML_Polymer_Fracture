@@ -31,7 +31,9 @@ an early plateau is expected for moderate σ̂/σ_Y; it is not an error.
 
 Reading:
 1. **Locking matters.** Plain P2 under-predicts amplification near the asymptote (1.39 vs ≈ 1.6 at 2.75); the
-   locking-free P2–P1 run reaches and slightly exceeds the T&H level at 2.75 (1.72 vs ≈ 1.6), part of which may be the initiation offset in item 2. Use P2–P1 (`--mixed`) from now on.
+   locking-free P2–P1 run gives a larger value at 2.75 (1.72 at Δa = 0.32 R0, still rising). This is **not** a
+   comparison with T&H: the run is not converged in increment or mesh and has not reached steady state (physics
+   review 2026-12-07, FAIL). Use P2–P1 (`--mixed`) from now on.
 2. **Initiation is ~10% high in both formulations** (T&H: K0). Unexplained. Candidates: (i) T&H is finite strain, ours
    small strain (blunting changes near-tip constraint); (ii) the initiation step jumps the tip opening from λ = 0.5 to 1
    in one controlled step; (iii) a J-integral check on near and far contours at initiation would separate a
@@ -41,8 +43,127 @@ Reading:
 4. P2 at 2.0–2.5 sits *above* T&H by 0.03–0.14; the P2–P1 runs at 2.0, 2.5, 2.6 (running) will show whether that
    is also locking.
 
-Status: **partial agreement**. Steady-state level near σ̂/σ_Y = 2.75 matches with P2–P1; initiation offset and the
-stall are open. Still no model number is to be used as a result.
+Status: **FAILED physics review (2026-12-07, `reviews/2026-12-07_TH1992_SSY_review.md`)**. No agreement with T&H
+is claimed. The numbers in the table above are unconverged (initiation drifts with substep size and mesh; R-curves
+up to 40% low at coarse increments; h = 0.02 differs by ≈ 60%), and earlier versions of the solver could accept an
+unconverged root. They are kept only as a record. Revision against items R1–R8 is in Check 3 below.
 
 Figure: `figures/fig_TH_verification.png` — (a) R-curves; (b) K at end of run vs T&H Fig. 5 (N = 0), runs with
 Δa ≥ 0.25 R0 only.
+
+
+## Check 3 — Revision after the physics review (in progress, branch `dev/th-verification`)
+
+Changes to `ssy/ssy_cohesive.py`:
+- R3: ring J-integral (reviewer's implementation) in every run; written to `J.json` at end of phase A and at
+  initiation, with J_far/G and (J + φ)/Γ0 per ring.
+- R5: the opening-controlled root-finder no longer accepts a state whose residual exceeds `rtol`; it returns
+  failure, the caller halves the opening increment, and every rejection is logged in `unconverged.json`.
+- R4: `--deformation` freezes the plastic history at zero, turning the same radial return into a nonlinear-elastic
+  J2 solid. For such a solid J is path-independent and initiation must occur at K = K0 (within discretization).
+- `--nsub0` sets the opening increment from the first node (R1).
+- `pmax` now reports the trial equivalent plastic strain, so it is also meaningful in deformation mode (R7).
+
+- Power-law hardening `--N` (T&H 1992 uniaxial law), radial return by 12 unrolled Newton steps in
+  w = (s/σ_Y)^(1/N); `tests/test_powerlaw_return.py` checks it against brentq (max relative error 5e-13).
+- `--smooth_eps`: rounds the two corners of the trapezoid law (smooth min, width ε); δc rescaled so Γ0 = 1 exactly.
+- ParaView output (`paraview/README.md`).
+
+### 3a. Initiation: deformation-theory control (R4) and mesh study (R2), σ̂/σ_Y = 2.75, N = 0, P2–P1, 16 opening substeps
+
+| h/R0 | K_init/K0, deformation theory | K_init/K0, flow theory |
+|---|---|---|
+| 0.08 | 1.020 | 1.156 |
+| 0.04 | 1.023 | 1.181 |
+| 0.02 | not reached (bracketed near 1.01; root rejected at λ_tip = 0.94) | 1.209 |
+
+Ring J at initiation, h/R0 = 0.04: deformation theory gives (J + φ(r1))/Γ0 = 1.038 ± 0.001 on all seven rings
+(0.2–40 R0), i.e. J is path-independent and the energy bookkeeping is right; the 2–4% excess over Γ0 is
+discretization of the cohesive zone. Flow theory gives (J + φ)/Γ0 = 1.33 (0.2–0.4 R0) rising to 1.45 (20–40 R0):
+the excess is plastic dissipation, inside 0.2 R0 as well as farther out.
+
+Reading [model result]: the deformation-theory control reproduces T&H's initiation at K0 within ≈ 2%. The
+flow-theory offset is therefore physical in the model (non-proportional loading of the incremental J2 solid
+dissipates energy before the tip separates), not a bookkeeping error. It is **not mesh-converged**: it grows by
+≈ 0.025–0.028 K0 per halving of h, consistent with T&H's own remark that their results are mesh sensitive.
+Decision (Kutai, 2026-12-07): treat the offset as physical, keep K0 as the reference, report the mesh trend, and add
+the N = 0.1 case to test whether hardening makes initiation mesh-converged.
+
+### 3b. Initiation with hardening N = 0.1 (Kutai's decision), σ̂/σ_Y = 2.75, flow theory
+
+| h/R0 | 0.08 | 0.04 | 0.02 |
+|---|---|---|---|
+| K_init/K0 | 1.146 | 1.162 | 1.170 |
+
+Increments 0.016 then 0.008: converging at first order; Richardson estimate ≈ 1.178 K0. With N = 0 the increments
+are 0.025 then 0.028 (not converging). [model result] Hardening regularizes the initiation value; the perfectly
+plastic offset grows without bound under refinement in this model.
+
+### 3c. Stall diagnosis and fix (R5)
+At the stalls of single-node opening control, Newton converged in 2 iterations from the last converged state at
++1e-4 K0 but failed just beyond, and warm restarts did not help, so the stall is a loss of the solution branch,
+not a poor predictor. Ligament profiles at the stall (`data/verification/rev1/THmesh_s2.75/stall_01_ligament.csv`)
+show nodes ahead of the controlled node opening faster than nodes behind them (λ = 0.43 at 0.33 R0 vs 0.43 at
+0.27 R0 while the controlled node at 0.22 R0 is held at 0.81): the path folds in the controlled variable.
+Fix: `--control arc`. K becomes an unknown and the prescribed quantity is the summed opening of the
+unseparated ligament nodes within `arc_window` R0 ahead of the tip (bordered Newton, two solves with one
+factorization per iteration). Rounding the trapezoid corners (`--smooth_eps`) alone moved but did not remove the stall;
+the arc runs below use the exact trapezoid.
+
+### 3d. Outer-boundary bias (found during this revision)
+With the K field applied about the original tip on R = 100 R0, an elastic run (`ARC8_el_R100`) drifts from
+K/K0 = 1.016 to 1.081 over Δa = 7 R0, i.e. ≈ Δa/R. With R = 1000 R0 the drift is 0.0005 per R0 (σ̂/σ_Y = 2.0:
+1.016–1.020 over 7 R0). All growth results below use R = 1000 R0; earlier R = 100 R0 R-curves are biased high by
+≈ Δa/R.
+
+### 3e. Increment and mesh convergence of growth (R1, R2), σ̂/σ_Y = 2.5, R = 100 R0 (bias identical across runs)
+- Arc step cap 0.5 vs 0.25 (in δc/2 of summed opening): K differs by ≤ 0.013 K0 (≤ 1%) for Δa < 1.5 R0 and
+  ≤ 0.005 K0 afterwards.
+- Mesh h = 0.11 R0 vs 0.04 R0: R-curve means per R0 of growth 1.337/1.332, 1.317/1.329, 1.280/1.282,
+  1.256/1.247 (≤ 0.012 K0). Growth resistance is mesh-insensitive at this σ̂/σ_Y even though initiation is not.
+- Not yet done: three-mesh growth study at σ̂/σ_Y ≥ 2.75 (h = 0.04 costs ≈ 1 h per 3 R0 here).
+
+### 3f. Benchmark against T&H 1992 Fig. 5 (R6), N = 0, h = 0.11 R0 (≈ T&H's element size), R = 1000 R0
+
+Protocol: compare the mean K over the last 1 R0 of growth with values read by eye from T&H Fig. 5 (±0.1 K0);
+call a run steady when that mean changed by less than 0.02 K0 over the preceding R0. Normalization: K0.
+
+| σ̂/σ_Y | Δa reached / R0 | K/K0, tail value (last 1 R0) | steady? | T&H Fig. 5 (by eye) |
+|---|---|---|---|---|
+| 2.0 | 7.2 | 1.019 | yes | ≈ 1.02 |
+| 2.5 | 7.3 | 1.184 | yes | ≈ 1.2 |
+| 2.6 | 7.2 | 1.265 | yes | ≈ 1.3 |
+| 2.75 | 10.8 | 1.42 (falling 0.04 per R0) | no | ≈ 1.6–1.7 |
+| 2.85 | 10.2 | 2.36 (falling 0.08 per R0) | no | ≈ 3–5 |
+
+Figure: `figures/fig_TH_arc.png`. Reading [model result]: in the flat part of the curve (2.0–2.6) the steady
+values fall within the reading uncertainty of T&H Fig. 5. Near the asymptote no steady state is reached by
+10 R0: K overshoots after initiation (2.2 K0 at 2.75, 3.3 K0 at 2.85) and then decays, so the end values depend on
+how far the crack is grown. T&H show monotonically rising R-curves (Fig. 3, N = 0.1); the overshoot is a
+difference from their results that is not explained here. Candidates: small vs finite strain (R7 below), the
+plastic wake needing many plastic-zone lengths (R_p ∝ K², ≈ 4–9 R0 at these K) to develop, and the arc-control
+start from a stationary crack loaded to λ_tip = 0.5.
+
+### 3g. Strain level (R7)
+Maximum equivalent plastic strain at h = 0.11 R0: 0.05 (2.5), 0.09 (2.6), 0.18 (2.75), 0.24 (2.85); at h = 0.04 R0
+and 2.75 it reaches 0.55. Small-strain theory is acceptable in the flat region and not near the asymptote, where
+T&H's finite-strain solution is the reference. Finite strain is not implemented; this bounds the benchmark to
+σ̂/σ_Y ≤ 2.6.
+
+Results are added here only after they converge; see the review folder for the re-review request.
+
+## Re-review status (2026-12-07, `reviews/2026-12-07_TH1992_SSY_rev1_review.md`): PASS WITH CAVEATS
+
+Cleared: the N = 0 benchmark at σ̂/σ_Y ≤ 2.6, compared as **tail values** (mean K over the last 1 R0 of growth).
+Caveats recorded by the reviewer:
+1. **R-curve overshoot also at 2.5 and 2.6**: peak 1.37 K0 at Δa ≈ 0.44 R0 falling to 1.16–1.18 (2.5); peak ≈ 1.6
+   falling to 1.27 (2.6). T&H's curves rise monotonically. Under rising K the toughness an experiment sees is the
+   peak, so agreement of the tail with Fig. 5 may be coincidental.
+2. **Energy ledger not closed**: plastic dissipation accounts for ≈ 80% of G − Γ0 at Δa = 4–5 R0 (2 dD_p/da = 0.34
+   vs 0.43); 0.09 Γ0 unattributed (reviewer's `reviews/tools/ssy_rev1_dissipation.py`).
+3. **N = 0 initiation convergence undecided**: mesh-layout differences alone change K_init by ≈ 1%.
+
+Not cleared: the architecture sweep. Conditions: C1 reproduce T&H Fig. 3 (N = 0.1, σ̂/σ_Y = 2.5–3.75) and report
+whether the overshoot appears; C2 energy ledger closing to 2%; C3 define and justify the toughness the sweep
+extracts (peak vs tail). Recommended: C4 deformation-theory arc run to λ = 1 with N = 0.1; C5 one growth mesh check
+at 2.75; C6 label T&H comparisons as tail values (done above). No model number is a result until C1–C3 pass.
