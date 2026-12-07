@@ -86,3 +86,22 @@ I checked two references against external sources:
 - The physics of the Introduction is sound.
 - The fixes are about strength and scope: three sentences state the model's picture or a hypothesis as fact (I2, I4, I6), and the closing summary drops the Γ0 term (I10).
 - No re-review is needed if I1–I11 are made as worded.
+
+## Addendum (19:45Z): redesigned Fig. 1 and rewritten Intro paragraph 1 (`0d73c65`)
+**Status: PASS WITH CAVEATS** after F1–F5, all wording. No re-review needed.
+1. **(c) and (f) from a single-mode FENE-P model (L² = 10, λ_L ≈ 3.2), uniaxial extension at constant Hencky rate.**
+   - This is a defensible *qualitative* stand-in. It reproduces the Weissenberg-number ordering: elastic stiffening when ε̇τ ≫ 1, a dissipative loop with residual strain when ε̇τ ≈ 1, and flow when ε̇τ ≪ 1.
+   - Two limits should be stated:
+     - A real entangled melt has two times. Orientation relaxes over τ_d; chain stretch relaxes over τ_R ≪ τ_d. Rubber-like response needs ε̇τ_d ≫ 1, but chain stretch and strain hardening need ε̇τ_R ≳ 1. A single mode merges the two.
+     - Drawing (c) and the fast curve in (f) on one stress scale implicitly sets the entanglement strand density equal to the cross-link strand density (G_N ≈ νkT).
+   - The yield/rupture cross is correctly labelled as an observation, not a model output (Wang & Wang, J. Rheol. 52, 1275, 2008: elastic deformation, yield and rupture of entangled melts in fast extension) [L, not re-read here].
+   - **F1:** add one caption clause. "A single relaxation time stands for τ_d; real melts also relax chain stretch over the shorter Rouse time. Both panels assume the same strand density."
+2. **(b) Affine strand between fixed junctions (λ, 1/√λ): fine for a schematic.** Real network strands deform less than affinely because junctions fluctuate. That is not needed at this level.
+3. **(e) Tube with obstacle cross-sections:** de Gennes' picture, drawn correctly. The arrow shows sliding along the contour.
+4. **Paragraph 1 wording.**
+   - **F2:** "only the topological constraint relaxes with time" is true only for permanent, covalent cross-links. You introduce "chemical or physical cross-links" earlier, and physical cross-links (hydrogen bonds, ionic clusters, crystallites) also relax. Write: "Covalent cross-links do not relax; entanglements, and physical cross-links, release with time."
+   - **F3:** "store energy and return it on unloading". For a rubber the stored quantity is mainly entropic free energy. Write "store elastic (largely entropic) free energy".
+   - **F4:** "leave a permanent strain" should be "leave a residual strain". Part of it recoils over time, and in the model it remains only because τ is a single time.
+   - E ≈ 3νkT, the √n stretch limit, the reptation time and the Kim 2021 / epoxy sentences: correct (I1 applied).
+5. **Caption: accurate**, including "above T_g; below T_g interactions between neighbouring segments set stiffness and yield", which is needed so that the rubbery picture is not read as the glassy one.
+   - **F5:** panel (c) says "slope set by νkT". Either label it "shear modulus νkT", or add "(E ≈ 3νkT)", for consistency with the text.
