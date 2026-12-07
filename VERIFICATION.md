@@ -362,3 +362,12 @@ n4/C0.1 1.098/1.083/1.072/1.066: identical to each other and to the non-softenin
 Reading [M + H]: at s = 2.25 crack-tip plastic strains are ≈ 1%, far below p_s = 0.15, so the yield drop never
 engages (flow stress falls by ≈ 0.7%). Softening and the network matter only where plastic strains reach p_s, i.e.
 near the strength-ratio limit, which is exactly where the model is not converged.
+
+### Validity range of the SSY model (closes R9-1, review 1dabf6c)
+| bulk law | cleared σ̂/σ_Y | note |
+|---|---|---|
+| finite strain, N = 0.1 | ≤ 3.0 | 4% mesh uncertainty in Γss at 3.0 (h vs h/2) |
+| small strain, N = 0 | ≤ 2.6 | rev1 benchmark |
+| finite strain, N = 0 | checked only at 2.25 | h vs h/2 within 0.4% |
+| N ≈ 0 (incl. post-drop softening) | ≥ 2.75 NOT converged | small and finite strain |
+T&H's 1.5–1.6 at 2.75 (N = 0) came from coarse CST elements; their finer mesh gave higher K.
