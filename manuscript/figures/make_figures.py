@@ -297,8 +297,8 @@ def fig0():
     c.text(1.05, 19.0, r"(c) loading = unloading:", va="top", **TX)
     c.text(1.05, 17.0, r"elastic, nearly rate-", va="top", **TX)
     c.text(1.05, 15.0, r"independent (ideal network)", va="top", **TX)
-    c.annotate(r"slope set by $\nu kT$", xy=(1.35, 1.4), xytext=(1.55, 4.6), arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
-    c.annotate(r"stiffens as $\lambda\to\lambda_L$", xy=(2.45, 12.5), xytext=(1.6, 10.2),
+    c.annotate(r"slope $E\approx3\nu kT$", xy=(1.4, 1.6), xytext=(1.12, 6.2), arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
+    c.annotate(r"stiffens as $\lambda\to\lambda_L$", xy=(2.42, 12.0), xytext=(1.3, 11.2),
                arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
     f = axs[1][2]
     lf, sf = _fene_uniaxial(30.0, lam_max=2.45)
@@ -312,7 +312,7 @@ def fig0():
     f.text(2.62, sw[k] + 0.4, r"$\dot\varepsilon\tau_d\approx1$", fontsize=6.6, color=ORANGE, ha="right")
     f.annotate(r"dissipated", xy=(2.25, 2.3), xytext=(1.62, 5.6), fontsize=6.4, color=ORANGE,
                arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
-    f.annotate(r"permanent set", xy=(lw_[-1], 0.1), xytext=(1.05, 3.2), fontsize=6.4, color=ORANGE,
+    f.annotate(r"residual strain", xy=(lw_[-1], 0.1), xytext=(1.05, 3.2), fontsize=6.4, color=ORANGE,
                arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
     ls_, ss = _fene_uniaxial(0.1, lam_max=LM)
     f.plot(ls_, ss, color=GREEN, lw=1.3)
