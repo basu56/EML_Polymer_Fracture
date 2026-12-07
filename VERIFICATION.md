@@ -307,3 +307,11 @@ same-mesh differences (n4/C0.3 −4% equals the mesh change); refinement lowers 
 n25/C0.3 fixed mesh: 1.839 (n4/C0.3 1.834). Controls: Prandtl s_eff 3.056 unbounded (stops 0.19 R0); softening at
 2.5 steady K_tail 1.20; n4/C0.3 + softening at h/2 differs from h by up to 35% at 0.1 R0 → bounded softening levels
 withdrawn. Next: overstress regularization, pass = n4 at h and h/2 within 3% to ≥ 1 R0.
+
+### 5h. Overstress regularization attempt (m = 0.05, Λ = 0.01 per load unit, d = 0.1, p_s = 0.15, s = 2.75): FAILS
+K/K0 at Δa = 0.1 / 0.2 / 0.4 R0: n4/C0.3 at h 1.71 / 2.00 / 2.49, at h/2 2.11 / 2.64 / 3.59 (criterion: within 3% to
+1 R0). All cases rise without bound (none 5.9, n4 4.9, n25 5.1 K0 at 2 R0). Reading: at this Λ the plastic strain rate
+is below ε̇0, so the overstress factor is < 1 and lowers the flow stress, pushing the effective strength ratio further
+past the Prandtl limit; with m = 0.05 the rate dependence is too weak to set a length above h. Status: softening ×
+network question OPEN. Options: realistic Eyring activation parameters at a stated loading rate (stronger rate
+sensitivity), or gradient plasticity (internal length). Not pursued further today.
