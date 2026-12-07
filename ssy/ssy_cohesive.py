@@ -161,6 +161,22 @@ def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mix
                 w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu_eff)) / dh
             sv = sY_c * w ** Nh
             dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu_eff), 0.0)
+        elif params.get("soft", 0.0) > 0:
+            # Intrinsic yield softening of a glass (yield drop), e.g. Boyce, Parks & Argon (1988) class:
+            #   sigma_f(p) = sY [1 - d (1 - exp(-p/p_s))],  d = fractional drop, p_s = softening strain scale.
+            # Re-hardening comes from the parallel 8-chain network (--CR, --n_chain). Radial return
+            #   r(dp) = q_tr - 3 mu dp - sigma_f(p_n + dp) = 0, r' = -(3 mu - sY d/p_s e^{-p/p_s}) < 0 when
+            #   3 mu > sY d/p_s (checked at startup), so Newton from the perfectly plastic guess converges.
+            d_s, p_s = params["soft"], params["p_soft"]
+            def sf(pv):
+                return sY_c * (1 - d_s * (1 - ufl.exp(-pv / p_s)))
+            yielding = ufl.gt(q_tr, sf(p_n))
+            dpk = ufl.max_value(q_tr - sf(p_n), 0) / (3 * mu_eff)
+            for _ in range(10):
+                rr = q_tr - 3 * mu_eff * dpk - sf(p_n + dpk)
+                dr = 3 * mu_eff - sY_c * d_s / p_s * ufl.exp(-(p_n + dpk) / p_s)
+                dpk = dpk + rr / dr
+            dp = ufl.conditional(yielding, dpk, 0.0)
         else:
             f_tr = q_tr - (sY_c + Hh * p_n)
             dp = ufl.max_value(f_tr, 0) / (3 * mu_eff + Hh)
@@ -970,7 +986,7 @@ def _write(rows, outdir):
         w.writerows(rows)
 
 
-DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
+DEFAULTS = dict(debug=False, N=0.0, soft=0.0, p_soft=0.05, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
                 nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", finite=False, true_traction=False, CR=0.0, n_chain=25.0, unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)

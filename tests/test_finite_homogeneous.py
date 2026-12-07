@@ -29,7 +29,7 @@ E, nu, sY, N = 333.333, 0.3, 1.0, 0.1
 mu = E / (2 * (1 + nu)); lmbda = E * nu / ((1 + nu) * (1 - 2 * nu))
 
 
-def run(path, CR=0.0, n_chain=4.0):
+def run(path, CR=0.0, n_chain=4.0, extra=None):
     msh = dmesh.create_unit_square(MPI.COMM_WORLD, 2, 2)
     Ve = basix.ufl.element("Lagrange", msh.basix_cell(), 2, shape=(2,))
     Pe = basix.ufl.element("Lagrange", msh.basix_cell(), 1)
@@ -40,6 +40,7 @@ def run(path, CR=0.0, n_chain=4.0):
     QT, QS = fem.functionspace(msh, Qt), fem.functionspace(msh, Qs)
     ep_n, p_n, epsn = fem.Function(QT), fem.Function(QS), fem.Function(QT)
     params = dict(finite=True, N=N, CR=CR, n_chain=n_chain)
+    params.update(extra or {})
     c = constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, 0.0, True, False)
     c.sY_c.value = sY
     dx = ufl.Measure("dx", domain=msh, metadata={"quadrature_degree": 2})
@@ -132,5 +133,19 @@ for l, (S0, _), (SN, _) in zip(lams, r0, rN):
 print(f"(3) 8-chain network: max relative error of (sigma_xx - sigma_yy)_network = {worst_net:.2e} (lam_ch up to "
       f"{np.sqrt((1.6**2 + 1.6**-2 + 1) / 3):.3f}, lam_L = 2)")
 ok &= worst_net < 1e-2
+
+# ---- (4) yield softening (N = 0, d = 0.2, p_s = 0.05), no network: sigma_e = sigma_f(p) along the path
+d_s, p_s = 0.2, 0.05
+res = run([Fstretch(l) for l in lams], extra=dict(N=0.0, soft=d_s, p_soft=p_s))
+worst_s, worst_k = 0.0, 0.0
+for l, (S, p) in zip(lams, res):
+    se = mises(S)
+    if p > 1e-4:
+        sf = sY * (1 - d_s * (1 - np.exp(-p / p_s)))
+        worst_s = max(worst_s, abs(se - sf) / sf)
+        ee = 2 / np.sqrt(3) * np.log(l)
+        worst_k = max(worst_k, abs(p - (ee - se / (3 * mu))) / ee)
+print(f"(4) softening: max |sigma_e - sigma_f(p)|/sigma_f = {worst_s:.2e}; kinematics {worst_k:.2e}")
+ok &= worst_s < 1e-6 and worst_k < 1e-2
 print("ALL PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)

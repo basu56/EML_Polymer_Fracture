@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 runs = Path(sys.argv[1] if len(sys.argv) > 1 else "runs")
-CASES = {2.5: "FS_s2.5", 2.75: "FSF_s2.75", 3.0: "MESHFIX_h0.127"}
+CASES = {2.25: "FSF_s2.25", 2.5: "FS_s2.5", 2.75: "FSF_s2.75", 3.0: "MESHFIX_h0.127"}
 
 
 def tail(name):
