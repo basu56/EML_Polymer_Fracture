@@ -315,3 +315,15 @@ is below ε̇0, so the overstress factor is < 1 and lowers the flow stress, push
 past the Prandtl limit; with m = 0.05 the rate dependence is too weak to set a length above h. Status: softening ×
 network question OPEN. Options: realistic Eyring activation parameters at a stated loading rate (stronger rate
 sensitivity), or gradient plasticity (internal length). Not pursued further today.
+
+### 5i. Ree-Eyring regularization (Kutai's choice 13:24): σ_c = 0.04 σ_Y, d = 0.1, p_s = 0.15, N = 0, s = 2.75
+Homogeneous test (6): exact to 3e-15 at Λ = 1e-2 and 1e-4; 100× faster loading raises flow stress by σ_c ln 100.
+- Λ = 1e-2 (tip near reference rate): n4/C0.3 K = 1.76 / 2.57 / 3.74 at 0.1 / 0.4 / 1.0 R0 (h); h/2 2.17 at 0.1 R0.
+  Unbounded and mesh-dependent: FAIL.
+- Λ = 1e-4 (100× faster): n4/C0.3 at h 1.270 / 1.366 / 1.414 / 1.401 / 1.324 at 0.1 / 0.4 / 1 / 2 / 5 R0; at h/2
+  1.335 / 1.449 / 1.514 / 1.514 (0.1 / 0.4 / 1 / 2 R0): +5 to +8%, bounded but FAILS the 3% criterion.
+  Same mesh (h), K at 1 R0: no network 1.446, n4/C0.3 1.414, n25/C0.3 1.419 (network −2%, below the 7% mesh effect).
+Reading [H]: at the fast rate the rate strengthening (≈ σ_c ln 100 ≈ 0.18 σ_Y) outweighs the 10% yield drop, so the
+material is effectively non-softening and the network is again a minor correction (as in §3a). Where net softening
+remains (slow rate) the problem is still ill-posed. Rate dependence with epoxy-like σ_c does not regularize net
+softening on its own.
