@@ -327,3 +327,20 @@ Reading [H]: at the fast rate the rate strengthening (≈ σ_c ln 100 ≈ 0.18 �
 material is effectively non-softening and the network is again a minor correction (as in §3a). Where net softening
 remains (slow rate) the problem is still ill-posed. Rate dependence with epoxy-like σ_c does not regularize net
 softening on its own.
+
+### 5j. Review R8 tests (reviews/2026-12-07_Eyring_regularisation_review.md)
+R8-1 accepted: the bounded Eyring K ≈ 1.4 corresponds to a perfectly plastic material at ≈ σ_Y (T&H Fig. 5, N = 0,
+s = 2.75: 1.5–1.6), not to §3a; net tip rate strengthening is a few per cent; the −2% network comparison was at
+K_peak (K decays to ≈ 1.32 by 5 R0).
+Test 1, homogeneous net tangent (analysis/ellipticity.py; d = 0.1, p_s = 0.15, rate-independent; plane-strain
+tension and simple shear give the same numbers): no network: min tangent −0.67 σ_Y, negative over the whole range;
+n4/C0.3: +0.43, never negative; n25/C0.3: +0.26, never negative; n4/C0.1: −0.30, negative for p < 0.087, Maxwell
+drawing stress 0.991 σ_Y (drawn strain 0.134). Critical C_R for no net softening: 0.18 σ_Y (n = 4), 0.22 σ_Y
+(n = 25) at d/p_s = 0.67; C_R,crit ≈ (d/p_s)/3.7 for n = 4 (initial network tangent ≈ 3.7 C_R).
+So the C_R = 0.3 runs never soften: their mesh dependence is not strain-softening localisation.
+Test 2, same-mesh network difference at Λ = 1e-4 (n4/C0.3 minus none): h −0.4/−1.3/−1.6/−1.9/−2.2% at
+0.1/0.2/0.4/0.6/1.0 R0; h/2 −2.6/−2.7/−2.5/−2.4% (0.1–0.6 R0). Robust as a same-mesh difference, small.
+Source of the residual mesh dependence: plain finite-strain N = 0 at s = 2.75 (no softening, no network,
+rate-independent) is itself strongly mesh-dependent and rising: h 1.61/1.96/2.27/2.86 at 0.05/0.1/0.2/0.4 R0;
+h/2 already 2.84 at 0.035 R0. The N = 0 baseline at 2.75 is not converged under finite strain, so every softening
+test at 2.75 inherits it. Next: baseline N = 0 at s = 2.25 (h, h/2) before repeating the contrast there.
