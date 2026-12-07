@@ -279,3 +279,24 @@ s = 2.25, 2.75 and the h/2 check at 3.0 (h = 0.0635) running.
 
 ### 5e. Open
 E/σ_Y = 40 with --finite stalls after initiation (arc step does not converge); small strain runs. Unresolved.
+
+### 5f. Revisions after the Check 5 review (R5-1 to R5-5; report reviews/2026-12-07_Check5_network_map_review.md)
+- R5-3 amplification curve on fixed meshes (h = Δ0), all run 6.3–7.2 R0 to steady state:
+  A = Γss/Γ0 = 1.096 / 1.206 / 1.447 / 1.907 at s = 2.25 / 2.5 / 2.75 / 3.0; secant g = 0.91 / 1.91 / 3.17.
+  h/2 check at s = 3.0 (h = 0.0635, to 3.3 R0 so far): windowed K −0.36 / +0.30 / −1.51 / −1.53% vs h = Δ0;
+  peak 1.622 vs 1.611. Figure figures/fig_amplification.png.
+- R5-4 fixed-mesh network map (windowed K vs no network, 1 R0 windows from 0 to 7 R0):
+  n4/C0.1: −0.81 +0.61 +0.15 −0.60 −0.50 −0.09 −1.01% (not resolved); n4/C0.3: −2.63 −1.20 −1.63 −2.02 −1.73 −1.65
+  −1.57% (resolved, Γss 1.834 vs 1.907). n25/C0.3 rerun in progress; n25/C0.1 not rerun (unresolved on old mesh).
+- R5-2, R5-1: interpretation rewritten in paper-folder file 21 v2 (scoped claims; exponents as hypotheses; no
+  single neutral β_Y).
+- R5-5 yield softening (--soft d --p_soft p_s, σ_f = σ_Y[1 − d(1 − e^{−p/p_s})], N = 0; homogeneous test (4) passes,
+  3e-14). s = 2.75, h = 0.139, finite strain:
+  d = 0.2, p_s = 0.05: arc control fails by 0.07–0.21 R0 with and without network (localization).
+  d = 0.1, p_s = 0.15: no network K/K0 = 2.10 / 2.83 / 3.89 at Δa = 0.1 / 0.25 / 0.5 R0, rising until the solver
+  stops at 0.62 R0 (4.11); with n4/C0.3: 1.81 / 2.26 / 2.43 / 2.35 at 0.1 / 0.25 / 0.5 / 1.0 R0 (stops 1.18 R0);
+  n25/C0.3: 1.85 / 2.32 / 2.62 / 2.57 (running). Not steady state, no mesh check: exploratory only.
+  Reading [H]: without re-hardening the post-drop flow stress 0.9 σ_Y puts the effective s at 3.06, beyond the N = 0
+  steady-state limit (T&H ≈ 2.97), so K grows without bound; the network's re-hardening bounds it, and the stiffer
+  short-strand network bounds it lower. This is the softening/re-hardening route the review named.
+- Scope: every result in Check 5 is at E/σ_Y = 333 (E/σ_Y = 40 with --finite still stalls; open).
