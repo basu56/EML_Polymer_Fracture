@@ -226,3 +226,25 @@ global ledger closing to 0.2%, the rate ledger closes to 2% at 4–5 R0 and 3.3%
   dependent); K at fixed Δa = 5 R0 (simple but not a material property while K is still changing).
 - Consequences: the sweep must run each case to steady state (≈ 3–7 R0 here; longer near the asymptote), use
   N ≥ 0.05, and stay where small strain holds; given C1, the sweep window is σ̂/σ_Y ≤ 3.0 until finite strain exists.
+
+### Corrections after review rev2 (PASS WITH CAVEATS: exploratory sweep cleared for N = 0.1, σ̂/σ_Y ≤ 3.0)
+- R2-1: the "first separation" column in C1 was the second ligament node. The tip node separates at K ≈ 1.12–1.13 K0
+  (reviewer's node-control runs at 3.5: 1.115/1.117/1.117, 1.163 at h/2), in line with T&H's start near 1.1. The
+  "larger pre-initiation dissipation" reading is withdrawn: the gap to Fig. 3 opens in the first 0.1–0.3 R0 of growth.
+- R2-2: reviewer's Fig. 3 readings at 1 / 2 R0: 3.6 ≈ 2.2 / 2.75, 3.75 ≈ 2.5 / 3.2 (mine were ≈ 0.3 low at 3.75).
+
+### R2-4 discriminating test: finite strain (σ̂/σ_Y = 3.5, N = 0.1, h = Δ0, R = 1000 R0)
+`--finite`: J2 with multiplicative split (Simo 1988; isochoric elastic left Cauchy–Green tensor as history, Kirchhoff
+stress τ = J p I + μ dev b̄e, P2–P1 with p = κ(J − 1/J)/2), same power-law return with μ → μ̄. Elastic check: K_init
+1.004 K0, J path-independent outside the process zone (as in small strain).
+
+| model | K/K0 at Δa = 0.5 / 1 / 2 / 3 R0 |
+|---|---|
+| small strain | 2.57 / 2.76 / 2.87 / 2.88 |
+| finite strain, nominal traction | 2.80 / 3.13 / 3.37 / 3.47 |
+| finite strain, true-stress traction (T&H) | 2.78 / 3.10 / 3.31 / – |
+| T&H Fig. 3 (reviewer's reading) | – / ≈ 1.9 / ≈ 2.2 / ≈ 2.35 |
+
+At 3.0: small 1.58 / 1.52 / 1.46 at 1 / 2 / 3 R0; finite 1.60 / 1.55 / 1.48. Reading [verification result]: finite strain
+raises K and moves the model further from Fig. 3 above 3.0. The finite-strain hypothesis for the gap is refuted.
+The reviewer's alternative (T&H's coarse CST crossed-triangle elements under-resolve early growth) is untested.
