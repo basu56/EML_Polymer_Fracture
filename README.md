@@ -24,4 +24,4 @@ python ssy/ssy_cohesive.py --shat 2.5 --out runs/TH_s2.5
 
 ## Review gate
 Nothing reaches `main` without an independent physics review. See `reviews/README.md` for the workflow and the review log.
-Current status of the T&H verification code: **PASS WITH CAVEATS** (revision 1, 2026-12-07; N = 0, σ̂/σY ≤ 2.6; not cleared for the architecture sweep). See `reviews/2026-12-07_TH1992_SSY_rev1_review.md`.
+Current status of the T&H verification code: **PASS WITH CAVEATS** (revision 2, 2026-12-07): exploratory sweep cleared for N = 0.1, σ̂/σY ≤ 3.0. See `reviews/2026-12-07_TH1992_SSY_rev2_review.md`.
