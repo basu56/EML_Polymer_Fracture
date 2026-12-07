@@ -284,6 +284,62 @@ def run(params: dict, outdir: Path):
     (outdir / "info.json").write_text(json.dumps(info, indent=2))
     print(f"[mesh] cells={ncell} dofs={info['ndofs']} R0={R0:.2f} h={h:.3f} dc={dc:.4f}", flush=True)
 
+    # ---------------- ParaView output (XDMF, P1 point data + DG0 cell data) ----------------
+    from dolfinx.io import XDMFFile, VTKFile
+    from dolfinx.fem.petsc import assemble_vector as _asm
+    p_out = fem.Function(QS)
+    V1out = fem.functionspace(msh, ("Lagrange", 1, (gdim,)))
+    S1out = fem.functionspace(msh, ("Lagrange", 1))
+    D0 = fem.functionspace(msh, ("DG", 0))
+    u_o = fem.Function(V1out, name="displacement")
+    lam_o = fem.Function(S1out, name="cohesive_lambda_max")
+    cell_f = {k: fem.Function(D0, name=k) for k in
+              ("eq_plastic_strain", "von_Mises_stress", "sigma_yy", "mean_stress", "stress_work_density")}
+    w0 = ufl.TestFunction(D0)
+    area = _asm(fem.form(w0 * dx)).array.copy()
+    def _vm(S):
+        d = S - ufl.tr(S) / 3 * ufl.Identity(3)
+        return ufl.sqrt(1.5 * ufl.inner(d, d))
+    cell_forms = {
+        "eq_plastic_strain": fem.form(p_out * w0 * dx),
+        "von_Mises_stress": fem.form(_vm(sig_n) * w0 * dx),
+        "sigma_yy": fem.form(sig_n[1, 1] * w0 * dx),
+        "mean_stress": fem.form(ufl.tr(sig_n) / 3 * w0 * dx),
+        "stress_work_density": fem.form(W_n * w0 * dx),
+    }
+    fdir = outdir / "paraview"
+    fdir.mkdir(parents=True, exist_ok=True)
+    xdmf = XDMFFile(msh.comm, str(fdir / "fields.xdmf"), "w")
+    xdmf.write_mesh(msh)
+    vtk = VTKFile(msh.comm, str(fdir / "fields.pvd"), "w")  # one .vtu per frame, all arrays together
+    frames = []
+
+    def write_fields(tag):
+        """Write one ParaView frame; time = frame index; frames.csv maps index -> K, da, tag."""
+        k = len(frames)
+        uc = u.sub(0).collapse() if mixed else u
+        u_o.interpolate(uc)
+        lam_o.interpolate(lam_max)
+        for name, frm in cell_forms.items():
+            b = _asm(frm)
+            cell_f[name].x.array[:] = b.array / area
+            b.destroy()
+        for f in [u_o, lam_o, *cell_f.values()]:
+            xdmf.write_function(f, float(k))
+        vtk.write_function([u_o, lam_o, *cell_f.values()], float(k))
+        a, zone = tip_positions()
+        frames.append(dict(frame=k, tag=tag, K_over_K0=state["K"] / K0, da_over_R0=a / R0,
+                           zone_over_R0=zone / R0))
+        with open(fdir / "frames.csv", "w", newline="") as fh:
+            wr = csv.DictWriter(fh, fieldnames=list(frames[0].keys()))
+            wr.writeheader(); wr.writerows(frames)
+        # ligament profile: opening and traction along the crack plane
+        xs = lig_x; lam_l = 2 * u.x.array[map1][lig_order] / dc
+        lmx = lam_max.x.array[lig_order]
+        prof = np.column_stack([xs / R0, lam_l, lmx])
+        np.savetxt(fdir / f"ligament_{k:04d}.csv", prof, delimiter=",",
+                   header="x_over_R0,lambda,lambda_max", comments="")
+
     t0 = time.time()
     rows = []
     unconv = []
@@ -317,6 +373,7 @@ def run(params: dict, outdir: Path):
         W_n.x.array[:] = W_tmp.x.array; sig_n.x.array[:] = s_tmp.x.array; epsn.x.array[:] = e_tmp.x.array
         ep_tmp = fem.Function(QT); ep_tmp.interpolate(ep_new)
         p_tmp = fem.Function(QS); p_tmp.interpolate(p_new)
+        p_out.x.array[:] = p_tmp.x.array
         if not params.get("deformation", False):
             # incremental (flow) theory: update plastic history. With --deformation the
             # history is frozen at zero, so the same radial return is a nonlinear-elastic
@@ -360,6 +417,7 @@ def run(params: dict, outdir: Path):
     print(f"[{time.time()-t0:7.1f}s] phase A end K/K0={state['K']/K0:.4f} lam_tip={lam_tip():.3f}", flush=True)
 
     Jrings("endA")
+    write_fields("endA")
 
     # ---- phase B: local-opening control. For each ligament node x_c in turn, the
     # opening there is prescribed (lam = 1, fully separated) and K is found such that
@@ -510,6 +568,9 @@ def run(params: dict, outdir: Path):
         a = tip_positions()[0]
         if j == 0:
             Jrings("init")
+            write_fields("init")
+        elif (j + 1) % params["out_every"] == 0:
+            write_fields(f"node{j}")
         if j // stride + 1 >= params["max_nodes"]:
             break
         if len(rows) % 5 == 0 or nsub > 1:
@@ -518,6 +579,9 @@ def run(params: dict, outdir: Path):
     _write(rows, outdir)
     (outdir / "J.json").write_text(json.dumps(Jlog, indent=1))
     (outdir / "unconverged.json").write_text(json.dumps(unconv, indent=1))
+    if not frames or frames[-1]["tag"] != "final":
+        write_fields("final")
+    xdmf.close(); vtk.close()
     print(f"[done] {time.time()-t0:.1f}s, {len(rows)} steps", flush=True)
     return rows
 
@@ -533,7 +597,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
