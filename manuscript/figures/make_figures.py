@@ -109,6 +109,122 @@ def crit_CR(d_over_ps, n, ps=0.04):
 # ----------------------------------------------------------------------------------------------------------
 # Figure 1: the model and where architecture enters
 # ----------------------------------------------------------------------------------------------------------
+def fig0():
+    """Introduction schematic: molecular architecture -> molecular constraints -> homogenized parameters ->
+    macroscopic response. Drawings only; no data. The stress-strain curve is a sketch, labelled as such."""
+    from matplotlib.patches import FancyBboxPatch, Circle
+    from scipy.interpolate import make_interp_spline
+    BLUE = "#1F4E9A"
+    rng = np.random.default_rng(3)
+    fig = plt.figure(figsize=(W, 8.4 * CM))
+    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 100); ax.set_ylim(0, 51); ax.axis("off")
+
+    def box(x, y, w, h, ec="black", lw=0.9):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.2", fc="none",
+                                    ec=ec, lw=lw))
+
+    def arrow(x0, y0, x1, y1, c=BLUE, lw=1.4):
+        ax.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=9, lw=lw, color=c))
+
+    def smooth(pts, n=80):
+        pts = np.asarray(pts, float); t = np.linspace(0, 1, len(pts))
+        sp = make_interp_spline(t, pts, k=min(3, len(pts) - 1))
+        return sp(np.linspace(0, 1, n))
+
+    def wavy(p, q, amp=0.5, k=3):
+        p, q = np.asarray(p, float), np.asarray(q, float)
+        d = q - p; L = np.hypot(*d); nrm = np.array([-d[1], d[0]]) / L
+        t = np.linspace(0, 1, 2 + k)
+        pts = [p + ti * d + (amp * rng.uniform(-1, 1) if 0 < i < len(t) - 1 else 0) * nrm for i, ti in enumerate(t)]
+        return smooth(pts)
+
+    heads = [(1, r"molecular architecture"), (26.5, r"molecular constraints"), (52, r"homogenized parameters"),
+             (77, r"macroscopic response")]
+    for i, (x, t) in enumerate(heads):
+        ax.text(x + 11, 49.5, "(" + "abcd"[i] + ") " + t, ha="center", fontsize=8.5)
+
+    # (a) cross-linked network (top) and entangled chains (bottom)
+    box(1, 26, 22, 21.5); box(1, 2.5, 22, 21.5)
+    ax.text(12, 45.2, r"cross-linked", ha="center", fontsize=7.5)
+    nodes = np.array([[4.5 + 4.4 * i + rng.uniform(-0.9, 0.9), 30.6 + 4.4 * j + rng.uniform(-0.9, 0.9)]
+                      for j in range(3) for i in range(4)])
+    for a_ in range(len(nodes)):
+        for b_ in range(a_ + 1, len(nodes)):
+            if np.hypot(*(nodes[a_] - nodes[b_])) < 6.0:
+                c = wavy(nodes[a_], nodes[b_], amp=0.7); ax.plot(c[:, 0], c[:, 1], color="0.2", lw=0.8)
+    ax.plot(nodes[:, 0], nodes[:, 1], "o", ms=3.2, color=BLUE, zorder=5)
+    ax.text(12, 27.0, r"covalent junctions (dots)", ha="center", fontsize=6.5, color=BLUE)
+    ax.text(12, 21.7, r"entangled, not cross-linked", ha="center", fontsize=7.5)
+    cols = ["0.15", "0.35", "0.55", "0.25", "0.45"]
+    for k in range(5):
+        y0 = 6 + 3.0 * k
+        pts = [[2.5, y0 + rng.uniform(-2, 2)]] + [[2.5 + 3.4 * i, y0 + rng.uniform(-4.5, 4.5)] for i in range(1, 6)]
+        pts = np.clip(pts, [2.5, 6.5], [21.5, 19.5])
+        c = smooth(pts); ax.plot(c[:, 0], c[:, 1], color=cols[k], lw=0.9)
+    ax.text(12, 3.2, r"long chains, no junctions", ha="center", fontsize=6.5, color="0.35")
+    arrow(23.5, 36.7, 26.0, 36.7); arrow(23.5, 13.2, 26.0, 13.2)
+
+    # (b) constraints
+    box(26.5, 26, 22, 21.5); box(26.5, 2.5, 22, 21.5)
+    p, q = np.array([29.5, 37.5]), np.array([45.5, 37.5])
+    c = wavy(p, q, amp=1.6, k=6); ax.plot(c[:, 0], c[:, 1], color="0.2", lw=1.0)
+    ax.plot(*zip(p, q), "o", ms=4, color=BLUE, zorder=5)
+    ax.annotate("", xy=(45.5, 33.2), xytext=(29.5, 33.2), arrowprops=dict(arrowstyle="<->", lw=0.6))
+    ax.text(37.5, 31.2, r"strand of $n$ segments", ha="center", fontsize=6.8)
+    ax.text(37.5, 44.3, r"permanent: ends fixed", ha="center", fontsize=7)
+    ax.text(37.5, 28.0, r"stretch limited, $\lambda\le\sqrt{n}$", ha="center", fontsize=6.8)
+    ax.text(37.5, 41.4, r"$\nu$ strands per volume", ha="center", fontsize=6.8, color=BLUE)
+    # tube
+    tx = np.linspace(28.5, 46.5, 50); ty = 13 + 1.6 * np.sin((tx - 28.5) / 18 * 2 * np.pi)
+    ax.plot(tx, ty + 1.9, color=GREY, lw=0.8, ls=(0, (3, 1.5))); ax.plot(tx, ty - 1.9, color=GREY, lw=0.8, ls=(0, (3, 1.5)))
+    cy = ty + 0.9 * np.sin((tx - 28.5) * 2.2)
+    ax.plot(tx[:44], cy[:44], color="0.2", lw=1.0)
+    arrow(41.5, 7.2, 46.5, 7.2, c="0.3", lw=0.8)
+    ax.text(37.5, 21.2, r"topological: no crossing", ha="center", fontsize=7)
+    ax.text(37.5, 18.2, r"confined to a tube", ha="center", fontsize=6.8, color="0.4")
+    ax.text(37.5, 4.2, r"slides out over time $\tau_d$", ha="center", fontsize=6.8)
+    arrow(49, 25, 51.5, 25)
+
+    # (c) homogenized parameters
+    box(52, 2.5, 22, 45, ec=BLUE, lw=1.3)
+    groups = [(41.0, r"network (strands)", r"$C_R=\nu kT$,\ $\lambda_L=\sqrt{n}$"),
+              (28.5, r"intermolecular (glass)", r"$\sigma_Y$,\ $\dot\varepsilon_0$"),
+              (16.0, r"process zone (scission)", r"$\hat\sigma$,\ $\Gamma_0$")]
+    for y, g, pp in groups:
+        ax.text(53.5, y + 2.6, g, fontsize=7, color="0.4", style="italic")
+        ax.text(53.5, y - 1.2, pp, fontsize=9)
+    ax.text(63, 5.2, r"averages over many" "\n" r"strands; no chains resolved", ha="center", fontsize=6.5, color="0.35")
+    arrow(74.5, 25, 77, 25)
+
+    # (d) response: sketch of stress-strain, then two structures
+    box(77, 26, 22, 21.5); box(77, 2.5, 22, 21.5)
+    x0, y0, sx, sy = 79.5, 28.8, 17.5, 14.0
+    ax.plot([x0, x0], [y0, y0 + sy], color="black", lw=0.7); ax.plot([x0, x0 + sx], [y0, y0], color="black", lw=0.7)
+    e = np.linspace(0, 1, 200)
+    sig = np.where(e < 0.08, e / 0.08 * 0.55, 0.55 - 0.08 * np.sin(np.clip((e - 0.08) / 0.18, 0, 1) * np.pi / 2)
+                   + 0.75 * np.clip(e - 0.30, 0, None) ** 2.2 / 0.7 ** 2.2)
+    ax.plot(x0 + sx * e, y0 + sy * sig, color="black", lw=1.1)
+    ax.text(x0 + 1.6, y0 + sy * 0.6, r"$\sigma_Y$", fontsize=7.5)
+    ax.text(x0 + 0.27 * sx, y0 + sy * 0.28, r"softening", fontsize=6.3, color="0.35")
+    ax.text(x0 + 0.62 * sx, y0 + sy * 0.86, r"hardening" "\n" r"$C_R$, $\lambda_L$", fontsize=6.5, color=BLUE, ha="right")
+    ax.text(x0 + sx, y0 - 1.6, r"strain", fontsize=6.5, ha="right"); ax.text(x0 - 0.8, y0 + sy, r"stress", fontsize=6.5,
+                                                                          ha="right", rotation=90, va="top")
+    ax.text(88, 45.2, r"(sketch)", fontsize=6.3, color="0.45", ha="center")
+    ax.text(88, 20.4, r"DCB: toughness $\Gamma_{ss}$", ha="center", fontsize=7.2)
+    ax.text(88, 17.2, r"$\dot\varepsilon\sim10^{-3}\,\mathrm{s}^{-1}$", ha="center", fontsize=6.8)
+    ax.text(88, 11.6, r"plate impact: spall $P_s$", ha="center", fontsize=7.2)
+    ax.text(88, 8.4, r"$\dot\varepsilon\sim10^{4}$--$10^{6}\,\mathrm{s}^{-1}$", ha="center", fontsize=6.8)
+    ax.text(88, 4.3, r"rankings can differ", ha="center", fontsize=6.5, color=BLUE)
+    ax.plot([79, 97], [14.6, 14.6], color="0.8", lw=0.6)
+
+    # length-scale bar
+    ax.add_patch(FancyArrowPatch((3, 0.6), (97, 0.6), arrowstyle="<->", mutation_scale=7, lw=0.7, color="0.3"))
+    ax.text(3, -1.6, r"$\sim1$ nm", fontsize=7, va="top"); ax.text(97, -1.6, r"$\sim1$ mm", fontsize=7, va="top", ha="right")
+    ax.text(50, -1.6, r"about six orders of magnitude in length", fontsize=7, va="top", ha="center")
+    ax.set_ylim(-4.5, 51)
+    save(fig, "fig0_schematic")
+
+
 def fig1():
     """(a) whole domain, upper half meshed (actual mesh of run MESHFIX_h0.127); (b) near-tip mesh and growth band;
     (c) computed plastic zone (s = 3.0, N = 0.1) at initiation and after 5.8 R0 of growth, mirrored about y = 0 for
@@ -441,8 +557,8 @@ def fig5():
 
 if __name__ == "__main__":
     import json
-    which = sys.argv[1:] or ["1", "2", "3", "4", "5"]
+    which = sys.argv[1:] or ["0", "1", "2", "3", "4", "5"]
     res = {}
     for k in which:
-        res[k] = {"1": fig1, "2": fig2, "3": fig3, "4": fig4, "5": fig5}[k]()
+        res[k] = {"0": fig0, "1": fig1, "2": fig2, "3": fig3, "4": fig4, "5": fig5}[k]()
     print(json.dumps(res, indent=1, default=float))
