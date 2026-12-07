@@ -37,3 +37,4 @@ Reports are named `YYYY-MM-DD_<topic>_review.md`. The reviewer's diagnostic scri
 | Date | Item | Status | Report |
 |---|---|---|---|
 | 2026-12-07 | SSY cohesive model, T&H 1992 verification (main `f35042d`) | **FAIL** | [2026-12-07_TH1992_SSY_review.md](2026-12-07_TH1992_SSY_review.md) |
+| 2026-12-07 | Revision 1 (`dev/th-verification` `2fd86e3`) | **PASS WITH CAVEATS** (N = 0 benchmark, σ̂/σY ≤ 2.6; not cleared for the sweep until C1–C3) | [2026-12-07_TH1992_SSY_rev1_review.md](2026-12-07_TH1992_SSY_rev1_review.md) |
