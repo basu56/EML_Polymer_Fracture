@@ -184,15 +184,16 @@ def fig0():
     rng = np.random.default_rng(11)
     BLUE = "#1F4E9A"
     CH = ["#3B3B3B", "#2F5D8A", "#B0602A", "#4C1F7A", "#1F7D53", "#8C8C8C", "#7A2F4C"]
-    fig = plt.figure(figsize=(W, 9.0 * CM))
+    fig = plt.figure(figsize=(W, 8.4 * CM))
     x0s, ws = [0.035, 0.352, 0.700], [0.305, 0.305, 0.290]
-    ys, h = [0.525, 0.075], 0.405
+    ys, h = [0.535, 0.075], 0.405
     axs = [[fig.add_axes([x0s[c], ys[r], ws[c], h]) for c in range(3)] for r in range(2)]
     for r, lab in enumerate([r"cross-linked", r"entangled, no cross-links"]):
         fig.text(0.014, ys[r] + h / 2, lab, rotation=90, ha="center", va="center", fontsize=8.5)
-    for c, lab in enumerate([r"chain conformations", r"constraint on one chain",
-                             r"stress response (qualitative, above $T_g$)"]):
-        fig.text(x0s[c] + ws[c] / 2, 0.995, lab, ha="center", va="top", fontsize=8.5)
+    for r in range(2):
+        for c in range(3):
+            fig.text(x0s[c] - (0.004 if c < 2 else 0.035), ys[r] + h + 0.012, "(" + "abcdef"[3 * r + c] + ")",
+                     fontsize=9, ha="left", va="bottom")
     TX = dict(fontsize=6.8, zorder=20)
     BB = dict(fc="white", ec="none", pad=0.5)
 
@@ -217,7 +218,6 @@ def fig0():
     for p, q in keep:
         _draw_chain(a, _bridge(rng, J[p], J[q], n=60, coil=0.42, smooth=2.5), "#3B3B3B", lw=0.95, halo=2.2, rng=rng, piece=12)
     a.plot(J[deg > 2, 0], J[deg > 2, 1], "o", ms=4.4, mfc=BLUE, mec="white", mew=0.6, zorder=10)
-    a.text(0.08, 4.52, r"(a) junctions ($\bullet$) tie strands together", va="top", color=BLUE, bbox=BB, **TX)
 
     # (b) cross-linked: one strand between two junctions, relaxed and after an affine stretch
     b = axs[0][1]; frame(b)
@@ -227,9 +227,9 @@ def fig0():
     ee = coil[-1] - coil[0]; th = -np.arctan2(ee[1], ee[0])
     Rm = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
     coil = (coil - coil.mean(0)) @ Rm.T
-    coil *= 1.7 / np.hypot(*ee)
-    lam = 2.2
-    for (cen, F, tag) in [((2.6, 2.85), (1.0, 1.0), r"relaxed"), ((2.25, 1.3), (lam, 1 / np.sqrt(lam)), r"stretched")]:
+    coil *= 2.2 / np.hypot(*ee)
+    lam = 2.0
+    for (cen, F, tag) in [((3.3, 3.25), (1.0, 1.0), r"relaxed"), ((3.3, 1.25), (lam, 1 / np.sqrt(lam)), r"stretched")]:
         st = coil * np.array(F) + np.array(cen)
         b.plot(st[:, 0], st[:, 1], color="#3B3B3B", lw=1.1)
         for P, sgn in ((st[0], -1), (st[-1], 1)):
@@ -238,22 +238,15 @@ def fig0():
                                P + 0.55 * np.array([np.cos(ang), np.sin(ang)]), n=24, coil=0.5)
                 b.plot(stub[:, 0], stub[:, 1], color="0.68", lw=0.9)
             b.plot(*P, "o", ms=4.4, mfc=BLUE, mec="white", mew=0.6, zorder=10)
-        b.text(st[-1, 0] + 0.55, cen[1], tag, fontsize=6.6, color="0.3", va="center")
-    b.add_patch(FancyArrowPatch((2.5, 2.35), (2.5, 1.85), arrowstyle="-|>", mutation_scale=7, lw=0.7, color="0.3"))
-    b.text(0.08, 4.52, r"(b) junctions fix the strand ends;", va="top", **TX)
-    b.text(0.08, 4.14, r"the strand deforms with the network", va="top", **TX)
-    b.text(0.08, 0.42, r"$n$ segments: stretch limit $\lambda_L\approx\sqrt{n}$", **TX)
-    b.text(0.08, 0.07, r"energy is stored and recovered", **TX)
+    b.add_patch(FancyArrowPatch((3.3, 2.55), (3.3, 1.95), arrowstyle="-|>", mutation_scale=7, lw=0.7, color="0.3"))
 
     # (d) entangled: long coiled chains that interpenetrate, no junctions
     d = axs[1][0]; frame(d)
-    box = (0.15, 6.45, 0.15, 3.72)
+    box = (0.15, 6.45, 0.15, 4.45)
     for k in range(6):
-        st = (rng.uniform(0.8, 5.8), rng.uniform(0.6, 3.3))
+        st = (rng.uniform(0.8, 5.8), rng.uniform(0.6, 4.0))
         p = _wlc(rng, 520, st, rng.uniform(0, 2 * np.pi), sig=0.42, step=0.07, box=box)
         _draw_chain(d, p, CH[k], lw=1.25, halo=3.0, rng=rng, piece=14)
-    d.text(0.08, 4.52, r"(d) long coiled chains interpenetrate;", va="top", bbox=BB, **TX)
-    d.text(0.08, 4.17, r"no junctions", va="top", bbox=BB, **TX)
 
     # (e) entangled: one chain confined by its neighbours to a tube; escapes by reptation
     e = axs[1][1]; frame(e)
@@ -276,10 +269,6 @@ def fig0():
                 e.plot(*pt, "o", ms=4.4, mfc="0.82", mec="0.35", mew=0.5)
     e.add_patch(FancyArrowPatch(tuple(chain[32]), tuple(chain[32] - 0.8 * tang[32]), arrowstyle="-|>",
                                 mutation_scale=7, lw=0.9, color=PURPLE))
-    e.text(0.08, 4.52, r"(e) neighbouring chains ($\circ$) confine", va="top", **TX)
-    e.text(0.08, 4.14, r"it to a tube: a topological constraint", va="top", **TX)
-    e.text(0.08, 0.42, r"it escapes by sliding along the tube", **TX)
-    e.text(0.08, 0.07, r"(reptation) over a time $\tau_d$", **TX)
 
     # (c), (f) one model; the only difference is tau = inf (permanent) or finite (released over tau_d)
     LM, YM = 2.6, 19.5
@@ -294,31 +283,18 @@ def fig0():
     c = axs[0][2]
     lam_, sg = _fene_uniaxial(np.inf, lam_max=LM, unload=True)
     c.plot(lam_, sg, color=PURPLE, lw=1.6)
-    c.text(1.05, 19.0, r"(c) loading = unloading:", va="top", **TX)
-    c.text(1.05, 17.0, r"elastic, nearly rate-", va="top", **TX)
-    c.text(1.05, 15.0, r"independent (ideal network)", va="top", **TX)
-    c.annotate(r"slope $E\approx3\nu kT$", xy=(1.4, 1.6), xytext=(1.12, 6.2), arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
-    c.annotate(r"stiffens as $\lambda\to\lambda_L$", xy=(2.42, 12.0), xytext=(1.3, 11.2),
-               arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
     f = axs[1][2]
     lf, sf = _fene_uniaxial(30.0, lam_max=2.45)
     f.plot(lf, sf, color="0.15", lw=1.3); f.plot(lf[-1], sf[-1], "x", color="0.15", ms=5, mew=1.1)
-    f.text(1.05, 13.0, r"fast ($\dot\varepsilon\tau_d\gg1$): rubber-like," "\n" r"then yields or breaks ($\times$)",
-           fontsize=6.6, va="top", ha="left", color="0.15", zorder=20)
     lw_, sw = _fene_uniaxial(1.0, lam_max=LM, unload=True)
     k = np.argmax(lw_)
     f.fill(lw_, sw, color=ORANGE, alpha=0.2, lw=0)
     f.plot(lw_[:k + 1], sw[:k + 1], color=ORANGE, lw=1.3); f.plot(lw_[k:], sw[k:], color=ORANGE, lw=1.0, ls="--")
-    f.text(2.62, sw[k] + 0.4, r"$\dot\varepsilon\tau_d\approx1$", fontsize=6.6, color=ORANGE, ha="right")
-    f.annotate(r"dissipated", xy=(2.25, 2.3), xytext=(1.62, 5.6), fontsize=6.4, color=ORANGE,
-               arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
-    f.annotate(r"residual strain", xy=(lw_[-1], 0.1), xytext=(1.05, 3.2), fontsize=6.4, color=ORANGE,
-               arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
     ls_, ss = _fene_uniaxial(0.1, lam_max=LM)
     f.plot(ls_, ss, color=GREEN, lw=1.3)
-    f.text(2.73, 0.55, r"slow: flows", fontsize=6.6, color=GREEN, ha="right", va="bottom",
-           bbox=dict(fc="white", ec="none", pad=0.3, alpha=0.8), zorder=20)
-    f.text(1.05, 19.0, r"(f) solid-like if fast," "\n" r"liquid-like if slow", va="top", **TX)
+    f.text(lf[-1] - 0.04, sf[-1] + 0.5, r"$\dot\varepsilon\tau_d\gg1$", fontsize=7, color="0.15", ha="right")
+    f.text(lw_[k] - 0.02, sw[k] + 0.6, r"$\dot\varepsilon\tau_d\approx1$", fontsize=7, color=ORANGE, ha="right")
+    f.text(2.72, 0.6, r"$\dot\varepsilon\tau_d\ll1$", fontsize=7, color=GREEN, ha="right", va="bottom")
     save(fig, "fig0_schematic")
 
 
