@@ -124,3 +124,14 @@
 - **M7–M10 met:** the p_s check is now in the text (<0.5%), and R0 is now 3.5–7 µm.
 - **New, minor (M11, no re-review):** §3.5 still says "the largest amplification verified here, 1.91". Under the M1 convention this is 1.84. Change it.
 - **Status: PASS WITH CAVEATS.** v0.2 may go to Kutai once M11 is fixed. The caveats are the ones the manuscript itself lists: A(3.0) still drifting, the work-weighted measure pending, a_σ̂ unsourced, and the N = 0.1 conditionality.
+- **17:35Z, new data from the development thread (dev `8a050db`, Check 5l).**
+  - **Plastic work (W_p from the T&H law, exact for J2), converged at h and h/2:** 90% of the work is done at p ≤ 0.01, and ⟨p⟩_W = 0.0041–0.0043. The near-tip cell p_max is not converged.
+  - **At ⟨p⟩_W the network back stress is about 0.3% of σ_Y, not the 1% inferred from g.** So the uniform-shift reading of g overstates the strain at which the work is done. The network more plausibly acts through the high-strain region next to the tip (the remaining 10% of work), which sets the stress reaching σ̂ [H].
+  - **M12 (wording, no re-review), in §3.3:**
+    - Replace the inferred "plastic work mostly at p ~ 0.01" with the measured, converged values: 90% at p ≤ 0.01, ⟨p⟩_W ≈ 0.004 [D].
+    - Keep the g-based estimate of an effective tip-stress shift of about 1%, but attribute it to the near-tip high-strain region [H] and not to the dissipating zone.
+    - Remove the gap note, since the measure now exists.
+  - **M13 (consistency, no re-review).** The development thread quotes A from each run's last R0 (1.096 / 1.206 / 1.428 / 1.846); the manuscript uses the common window 5.3–6.3 R0 (1.095 / 1.206 / 1.419 / 1.837).
+    - Use one rule: the last R0 for the A(s) curve, and the common window for paired differences.
+    - State which rule each number uses.
+    - The two filters give 1.837 and 1.840 for the same window, which is negligible.
