@@ -344,3 +344,21 @@ Source of the residual mesh dependence: plain finite-strain N = 0 at s = 2.75 (n
 rate-independent) is itself strongly mesh-dependent and rising: h 1.61/1.96/2.27/2.86 at 0.05/0.1/0.2/0.4 R0;
 h/2 already 2.84 at 0.035 R0. The N = 0 baseline at 2.75 is not converged under finite strain, so every softening
 test at 2.75 inherits it. Next: baseline N = 0 at s = 2.25 (h, h/2) before repeating the contrast there.
+
+### 5k. R9 diagnostics (review cb01bd9: finite N = 0 at s = 2.75 FAIL; softening results at 2.75 withdrawn)
+(a) small strain N = 0, s = 2.75, R = 1000 R0: h 1.58/1.84/2.14/2.10/2.16/2.08 at 0.05/0.1/0.2/0.4/0.6/1.0 R0;
+    h/2 2.01/2.27 at 0.05/0.1 R0. Not converged near T&H's ≈ 1.6: a mesh-dependent early overshoot in small strain
+    too (as rev1 runs at R = 100: decay to 1.75 by 4 R0). Early rise is not finite-strain specific.
+(b) the finite N = 0 runs already used nominal traction (--true_traction off). Finite at h: 1.61/1.96/2.27/2.86 at
+    0.05/0.1/0.2/0.4 R0, then the arc step stalls at 0.42 R0 (K 2.89): finite strain adds a runaway beyond ≈ 0.2 R0.
+(c) the crack advances (0.42 R0 finite, 1.25 R0 small strain at h); not a held first node.
+(d) finite N = 0.01 at h/2: 2.20 at 0.05 R0, 2.70 at 0.07 R0: weak hardening does not remove the early rise.
+Conclusion: N ≈ 0 at s = 2.75 lies outside the converged range of this model (consistent with the rev1 clearance
+N = 0 only to s ≤ 2.6). Softening tests must stay where the N = 0 baseline converges.
+R9-2 baseline s = 2.25, finite, N = 0: h 1.108/1.098/1.089/1.084/1.073/1.065 at 0.05/0.1/0.4/1/2/3 R0; h/2
+1.104/1.099/1.089/1.083/1.069 (0.05–2 R0): agree within 0.4%. Cleared.
+Softening at s = 2.25 (d = 0.1, p_s = 0.15, rate-independent, h): none 1.103/1.087/1.073/1.067 at 0.1/1/2/3 R0;
+n4/C0.1 1.098/1.083/1.072/1.066: identical to each other and to the non-softening baseline within 0.4%.
+Reading [M + H]: at s = 2.25 crack-tip plastic strains are ≈ 1%, far below p_s = 0.15, so the yield drop never
+engages (flow stress falls by ≈ 0.7%). Softening and the network matter only where plastic strains reach p_s, i.e.
+near the strength-ratio limit, which is exactly where the model is not converged.
