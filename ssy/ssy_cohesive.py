@@ -158,14 +158,39 @@ def run(params: dict, outdir: Path):
         return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
 
     I3 = ufl.Identity(3)
-    eps_e_tr = eps3(uu) - ep_n
     Kb = lmbda + 2 * mu / 3
-    if mixed:
-        s_tr = 2 * mu * ufl.dev(eps_e_tr)
-        sig_tr = s_tr + pr * I3
+    finite = params.get("finite", False)
+    if finite and not mixed:
+        raise ValueError("--finite requires --mixed")
+    Fn_hist = fem.Function(QT)  # finite strain: F at the last accepted state (history for the relative gradient)
+    if finite:
+        for f_ in (ep_n, epsn, Fn_hist):   # be_bar = I, F = I in the reference state
+            a_ = f_.x.array.reshape(-1, 9); a_[:] = 0.0; a_[:, [0, 4, 8]] = 1.0
+
+    def grad3(w):
+        g = ufl.grad(w)
+        return ufl.as_tensor([[g[0, 0], g[0, 1], 0], [g[1, 0], g[1, 1], 0], [0, 0, 0]])
+
+    if finite:
+        # Finite-strain J2 plasticity, multiplicative split, Simo (1988) / Simo & Hughes (1998) Box 9.1:
+        # isochoric elastic left Cauchy-Green tensor be_bar is the history (stored in ep_n, initial I);
+        # Kirchhoff stress tau = J p I + s, s = mu dev(be_bar); mixed pressure p = kappa/2 (J - 1/J).
+        # Elastic strains are small (sigma_Y/E = 0.003), so this hyperelastic form and the hypoelastic
+        # Jaumann form of T&H (their Eq. 2.1) coincide to O(sigma_Y/E).
+        Fd = I3 + grad3(uu)
+        Jd = ufl.det(Fd)
+        frel = Fd * ufl.inv(Fn_hist)
+        fbar = ufl.det(frel) ** (-1.0 / 3.0) * frel
+        be_tr = fbar * ep_n * fbar.T
+        s_tr = mu * ufl.dev(be_tr)
+        mu_eff = mu * ufl.tr(be_tr) / 3
     else:
-        sig_tr = lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr
-        s_tr = ufl.dev(sig_tr)
+        eps_e_tr = eps3(uu) - ep_n
+        if mixed:
+            s_tr = 2 * mu * ufl.dev(eps_e_tr)
+        else:
+            s_tr = ufl.dev(lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr)
+        mu_eff = mu
     q_tr = ufl.sqrt(1.5 * ufl.inner(s_tr, s_tr) + 1e-20)
     if elastic:
         dp = 0 * q_tr
@@ -180,7 +205,7 @@ def run(params: dict, outdir: Path):
             # h(w) = (sY/E)(w - w^N) - p_n - (q_tr - sY w^N)/(3 mu) is increasing and convex for nu < 1/2,
             # so Newton from w0 = (q_tr/sY)^(1/N) converges monotonically. 12 unrolled steps, each written
             # without cancellation of the linear term; tests/test_powerlaw_return.py checks it vs brentq
-            # (max relative error 5e-13 for N = 0.05-0.2, q/s_n up to 30).
+            # (max relative error 5e-13 for N = 0.05-0.2, q/s_n up to 30). Finite strain: mu -> mu_bar.
             def p_of(sv):
                 return (sY_c / E) * ((sv / sY_c) ** (1.0 / Nh) - sv / sY_c)
             qy = ufl.max_value(q_tr, sY_c)
@@ -188,15 +213,29 @@ def run(params: dict, outdir: Path):
             w = (qy / sY_c) ** (1.0 / Nh)
             for _ in range(12):
                 wN = w ** Nh
-                dh = (sY_c / E) * (1 - Nh * wN / w) + sY_c * Nh * (wN / w) / (3 * mu)
-                w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu)) / dh
+                dh = (sY_c / E) * (1 - Nh * wN / w) + sY_c * Nh * (wN / w) / (3 * mu_eff)
+                w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu_eff)) / dh
             sv = sY_c * w ** Nh
-            dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu), 0.0)
+            dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu_eff), 0.0)
         else:
             f_tr = q_tr - (sY_c + Hh * p_n)
-            dp = ufl.max_value(f_tr, 0) / (3 * mu + Hh)
+            dp = ufl.max_value(f_tr, 0) / (3 * mu_eff + Hh)
     nflow = 1.5 * s_tr / q_tr
-    sig = sig_tr - 2 * mu * dp * nflow
+    if finite:
+        s_new = s_tr - 2 * mu_eff * dp * nflow
+        be_new = s_new / mu + ufl.tr(be_tr) / 3 * I3
+        tau = Jd * pr * I3 + s_new
+        S_res = tau * ufl.inv(Fd).T          # first Piola-Kirchhoff stress P (residual and J-integral)
+        meas = Fd                            # work-conjugate measure for the stress-work density
+        hist_new = be_new
+        sig_cauchy = tau / Jd
+    else:
+        sig = (s_tr + pr * I3 if mixed else lmbda * ufl.tr(eps_e_tr) * I3 + 2 * mu * eps_e_tr) - 2 * mu * dp * nflow
+        S_res = sig
+        meas = eps3(uu)
+        hist_new = ep_n + dp * nflow
+        sig_cauchy = sig
+    sig = S_res
 
     # cohesive law on the ligament, opening delta = 2 u_y (half model)
     lam_max = fem.Function(V1)
@@ -215,9 +254,15 @@ def run(params: dict, outdir: Path):
                             ufl.conditional(ufl.lt(x, 1.0), shat * (1 - x) / (1 - l2), 0.0)))
 
     T = T_env(lam_e) * lam / lam_e
-    F = ufl.inner(sig, eps3(v)) * dx + T * v[1] * ds(LIG)
+    if params.get("true_traction") and finite:
+        # T&H apply the traction law to true stress: nominal traction = true traction x stretch of the face
+        T = T * (1 + ufl.grad(uu)[0, 0])
+    F = ufl.inner(S_res, grad3(v)) * dx + T * v[1] * ds(LIG)
     if mixed:
-        F = F + (ufl.tr(eps3(uu)) - pr / Kb) * qv * dx
+        if finite:
+            F = F + (0.5 * (Jd - 1 / Jd) - pr / Kb) * qv * dx
+        else:
+            F = F + (ufl.tr(eps3(uu)) - pr / Kb) * qv * dx
 
     # remote K field (unit K)
     kappa = 3 - 4 * nu
@@ -266,9 +311,11 @@ def run(params: dict, outdir: Path):
     problem = NonlinearProblem(F, u, bcs=[bc], petsc_options_prefix="ssy_", petsc_options=opts)
 
     # REVIEW: work density update (trapezoid in stress) and J-integral forms
-    W_new = fem.Expression(W_n + 0.5 * ufl.inner(sig_n + sig, eps3(uu) - epsn), QS.element.interpolation_points)
-    sig_newE = fem.Expression(sig, QT.element.interpolation_points)
-    eps_newE = fem.Expression(eps3(uu), QT.element.interpolation_points)
+    W_new = fem.Expression(W_n + 0.5 * ufl.inner(sig_n + S_res, meas - epsn), QS.element.interpolation_points)
+    sig_newE = fem.Expression(S_res, QT.element.interpolation_points)
+    eps_newE = fem.Expression(meas, QT.element.interpolation_points)
+    cauchy_n = (sig_n * epsn.T / ufl.det(epsn)) if finite else sig_n   # accepted Cauchy stress for output
+    Fhist_newE = fem.Expression(meas, QT.element.interpolation_points) if finite else None
     qf = fem.Function(V1)
     P = ufl.as_vector([sum(sig[i, j] * ufl.grad(uu)[i, 0] for i in range(2)) - (W_n if j == 0 else 0) for j in range(2)])
     r1c = fem.Constant(msh, default_scalar_type(0.0))
@@ -303,7 +350,7 @@ def run(params: dict, outdir: Path):
     Jlog = []
 
     # history update expressions
-    ep_new = fem.Expression(ep_n + dp * nflow, QT.element.interpolation_points)
+    ep_new = fem.Expression(hist_new, QT.element.interpolation_points)
     p_new = fem.Expression(p_n + dp, QS.element.interpolation_points)
 
     # ligament dofs of V1 for crack-tip tracking
@@ -343,9 +390,9 @@ def run(params: dict, outdir: Path):
         return ufl.sqrt(1.5 * ufl.inner(d, d))
     cell_forms = {
         "eq_plastic_strain": fem.form(p_out * w0 * dx),
-        "von_Mises_stress": fem.form(_vm(sig_n) * w0 * dx),
-        "sigma_yy": fem.form(sig_n[1, 1] * w0 * dx),
-        "mean_stress": fem.form(ufl.tr(sig_n) / 3 * w0 * dx),
+        "von_Mises_stress": fem.form(_vm(cauchy_n) * w0 * dx),
+        "sigma_yy": fem.form(cauchy_n[1, 1] * w0 * dx),
+        "mean_stress": fem.form(ufl.tr(cauchy_n) / 3 * w0 * dx),
         "stress_work_density": fem.form(W_n * w0 * dx),
     }
     fdir = outdir / "paraview"
@@ -421,7 +468,12 @@ def run(params: dict, outdir: Path):
         return ufl.inner(d, d) / (4 * mu) + m ** 2 / (2 * Kb)
     lm_ = ufl.max_value(lam_max, 1e-8)
     T_acc = T_env(lm_) * lam / lm_
-    E_forms = dict(Uel=fem.form(_psi(sig_n) * dx), Wst=fem.form(W_n * dx),
+    if finite:
+        _Jn = ufl.det(epsn)
+        _psi_n = 0.5 * mu * (ufl.tr(ep_n) - 3) + 0.25 * Kb * (_Jn ** 2 - 1 - 2 * ufl.ln(_Jn))
+    else:
+        _psi_n = _psi(sig_n)
+    E_forms = dict(Uel=fem.form(_psi_n * dx), Wst=fem.form(W_n * dx),
                    Coh=fem.form(0.5 * (Phi_ufl(lm_) - 0.5 * T_env(lm_) * lm_ * dc + 0.5 * T_acc * lam * dc) * ds(LIG)))
     F_led = fem.form(F)
     bdofs_led = np.asarray(bc.dof_indices()[0], dtype=np.int64)
@@ -450,6 +502,9 @@ def run(params: dict, outdir: Path):
             # J2 (deformation-theory) solid: the R4 control of the review.
             ep_n.x.array[:] = ep_tmp.x.array
             p_n.x.array[:] = p_tmp.x.array
+            if finite:
+                f_tmp = fem.Function(QT); f_tmp.interpolate(Fhist_newE)
+                Fn_hist.x.array[:] = f_tmp.x.array
         uy = u.x.array[map1]
         lam_max.x.array[:] = np.maximum(lam_max.x.array, 2 * uy / dc)
         u_state[:] = u.x.array
@@ -506,7 +561,7 @@ def run(params: dict, outdir: Path):
         """Elastic-plastic unloading K -> 0 from the current state (review C2): the energy left in the body at K = 0
         is the locked (residual) elastic energy plus stored cohesive energy. The state is restored afterwards, so
         growth continues unchanged. Records totals of the half model at the start and at K = 0."""
-        funcs = [u, ep_n, p_n, W_n, sig_n, epsn, lam_max, p_out]
+        funcs = [u, ep_n, p_n, W_n, sig_n, epsn, lam_max, p_out, Fn_hist]
         snap = [f.x.array.copy() for f in funcs]
         snap_state, snap_ustate = dict(state), u_state.copy()
         snap_led = dict(Wext=led["Wext"], f_prev=led["f_prev"].copy(), u_prev=led["u_prev"].copy())
@@ -866,7 +921,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", finite=False, true_traction=False, unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
