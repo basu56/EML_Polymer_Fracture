@@ -39,7 +39,7 @@ def mm_finite_prob(pA, pB, rho4, rho2=None):
 
 def strands_per_B4(pB, X):
     """Effective strands per B4 junction (Scanlan: m/2 for m>=3 infinite arms)."""
-    q = pB * (1 - X)  # an arm is reacted and infinite
+    q = 1 - X  # arm reacted AND infinite: 1 - X = pB (1 - Y) (X already contains the unreacted branch)
     P3 = 4 * q**3 * (1 - q)
     P4 = q**4
     return 1.5 * P3 + 2.0 * P4

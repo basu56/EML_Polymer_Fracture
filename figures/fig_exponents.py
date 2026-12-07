@@ -46,7 +46,7 @@ for gi, s in ((0.91, 2.25), (1.91, 2.5), (3.17, 2.75)):
     b.axvline(gi, color="0.8", lw=0.6)
 b.set_xlabel(r"$g=d\ln A/d\ln s$ (FE, $s=2.25$–$3.0$)")
 b.set_ylabel(r"$a_{\hat\sigma}$ required by Espuche $G_{Ic}$")
-b.set_title(r"(b) $a_{\hat\sigma}$ needed for $d\ln G_{Ic}/d\ln\nu=-0.79$", fontsize=9, loc="left")
+b.set_title(r"(b) $a_{\hat\sigma}$ needed IF $G_{Ic}$ were a plateau value", fontsize=9, loc="left")
 b.set_ylim(-1.3, 0.7)
 fig.tight_layout()
 fig.savefig("figures/fig_exponents.png", dpi=200)
