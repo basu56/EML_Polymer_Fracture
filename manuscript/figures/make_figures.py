@@ -109,119 +109,216 @@ def crit_CR(d_over_ps, n, ps=0.04):
 # ----------------------------------------------------------------------------------------------------------
 # Figure 1: the model and where architecture enters
 # ----------------------------------------------------------------------------------------------------------
+def _wlc(rng, n, start, ang, sig=0.33, step=0.11, box=None):
+    """2-D worm-like random walk (projection of a coiled chain); reflected at the box walls."""
+    p = np.zeros((n, 2)); p[0] = start
+    for i in range(1, n):
+        ang += rng.normal(0, sig)
+        d = step * np.array([np.cos(ang), np.sin(ang)]); q = p[i - 1] + d
+        if box is not None:
+            x0, x1, y0, y1 = box
+            if not x0 < q[0] < x1:
+                ang = np.pi - ang
+            if not y0 < q[1] < y1:
+                ang = -ang
+            q = p[i - 1] + step * np.array([np.cos(ang), np.sin(ang)])
+        p[i] = q
+    return p
+
+
+def _bridge(rng, A, B, n=70, coil=0.55, smooth=3.0):
+    """Random walk pinned at both ends (a strand between two junctions), lightly smoothed."""
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    w = np.cumsum(rng.normal(0, 1, (n, 2)), axis=0); t = np.linspace(0, 1, n)[:, None]
+    w = w - t * w[-1]; w -= w[0]
+    k = np.exp(-0.5 * (np.arange(-12, 13) / smooth) ** 2); k /= k.sum()
+    wp = np.pad(w, ((12, 12), (0, 0)), mode="edge")
+    w = np.column_stack([np.convolve(wp[:, 0], k, "valid"), np.convolve(wp[:, 1], k, "valid")])
+    w -= t * (w[-1] - w[0]) + w[0]
+    return A + t * (B - A) + w / np.sqrt(n) * coil * np.linalg.norm(B - A)
+
+
+def _draw_chain(ax, p, color, lw=1.0, halo=2.4, zbase=2, rng=None, piece=18):
+    """Draw a chain in short pieces at random depths with a white halo, so crossings read as over/under.
+    The halo of each piece stops one point short of its ends, so a chain never cuts itself at a joint."""
+    for k in range(0, len(p) - 1, piece):
+        seg = p[k:k + piece + 1]
+        z = zbase + (rng.uniform(0, 1) if rng is not None else 0)
+        if halo and len(seg) > 3:
+            ax.plot(seg[1:-1, 0], seg[1:-1, 1], color="white", lw=halo, solid_capstyle="butt", zorder=z)
+        ax.plot(seg[:, 0], seg[:, 1], color=color, lw=lw, solid_capstyle="round", zorder=z + 0.001)
+
+
+def _fene_uniaxial(Wi, lam_max=3.0, L2=10.0, unload=False, n=4000):
+    """Qualitative stress-stretch of one network model: FENE-P conformation tensor in uniaxial extension at
+    constant Hencky rate, relaxation time tau (Wi = rate*tau). tau -> inf gives a permanent (cross-linked)
+    network with finite extensibility; finite tau gives temporary constraints that release (entangled).
+    Returns stretch and true stress / G (loading, then unloading at the same rate until sigma = 0)."""
+    def f(a, b):
+        return (L2 - 3.0) / (L2 - a - 2 * b)
+    rate = 1.0; dt = np.log(lam_max) / n
+    a, b, e = 1.0, 1.0, 0.0
+    out = [(1.0, 0.0)]
+    for sgn in ((1, -1) if unload else (1,)):
+        for _ in range(20 * n):
+            ff = f(a, b)
+            relax = 0.0 if np.isinf(Wi) else 1.0 / Wi
+            a += dt * (2 * sgn * rate * a - relax * (ff * a - 1))
+            b += dt * (-sgn * rate * b - relax * (ff * b - 1))
+            e += sgn * rate * dt
+            sig = f(a, b) * (a - b)
+            out.append((np.exp(e), sig))
+            if sgn > 0 and e >= np.log(lam_max):
+                break
+            if sgn < 0 and (sig <= 0 or e <= 0):
+                break
+    return np.array(out).T
+
+
 def fig0():
-    """Introduction schematic: molecular architecture -> molecular constraints -> homogenized parameters ->
-    macroscopic response. Drawings only; no data. The stress-strain curve is a sketch, labelled as such."""
-    from matplotlib.patches import FancyBboxPatch, Circle
-    from scipy.interpolate import make_interp_spline
+    """Introduction schematic. Rows: cross-linked network, entangled polymer. Columns: chain conformations
+    (computed random walks; no data), the constraint on one chain, and a qualitative stress-stretch response
+    computed from one model in which the only difference is whether constraints are permanent (tau -> inf)
+    or release over tau_d (FENE-P, L^2 = 10, so lambda_L ~ 3). Above T_g; not the glassy response."""
+    from matplotlib.patches import FancyArrowPatch
+    rng = np.random.default_rng(11)
     BLUE = "#1F4E9A"
-    rng = np.random.default_rng(3)
-    fig = plt.figure(figsize=(W, 8.4 * CM))
-    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 100); ax.set_ylim(0, 51); ax.axis("off")
+    CH = ["#3B3B3B", "#2F5D8A", "#B0602A", "#4C1F7A", "#1F7D53", "#8C8C8C", "#7A2F4C"]
+    fig = plt.figure(figsize=(W, 9.0 * CM))
+    x0s, ws = [0.035, 0.352, 0.700], [0.305, 0.305, 0.290]
+    ys, h = [0.525, 0.075], 0.405
+    axs = [[fig.add_axes([x0s[c], ys[r], ws[c], h]) for c in range(3)] for r in range(2)]
+    for r, lab in enumerate([r"cross-linked", r"entangled, no cross-links"]):
+        fig.text(0.014, ys[r] + h / 2, lab, rotation=90, ha="center", va="center", fontsize=8.5)
+    for c, lab in enumerate([r"chain conformations", r"constraint on one chain",
+                             r"stress response (qualitative, above $T_g$)"]):
+        fig.text(x0s[c] + ws[c] / 2, 0.995, lab, ha="center", va="top", fontsize=8.5)
+    TX = dict(fontsize=6.8, zorder=20)
+    BB = dict(fc="white", ec="none", pad=0.5)
 
-    def box(x, y, w, h, ec="black", lw=0.9):
-        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.2", fc="none",
-                                    ec=ec, lw=lw))
+    def frame(ax):
+        ax.set_xlim(0, 6.6); ax.set_ylim(0, 4.6); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_linewidth(0.6); sp.set_color("0.55")
 
-    def arrow(x0, y0, x1, y1, c=BLUE, lw=1.4):
-        ax.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=9, lw=lw, color=c))
+    # (a) cross-linked: coiled strands joined at junctions
+    a = axs[0][0]; frame(a)
+    J = []
+    for j in range(5):
+        for i in range(7):
+            J.append([0.35 + i * 0.98 + 0.49 * (j % 2) + rng.uniform(-0.15, 0.15),
+                      0.35 + j * 0.86 + rng.uniform(-0.12, 0.12)])
+    J = np.array(J)
+    pairs = [(p, q) for p in range(len(J)) for q in range(p + 1, len(J)) if np.hypot(*(J[p] - J[q])) < 1.15]
+    rng.shuffle(pairs); keep = []; deg = np.zeros(len(J), int)
+    for p, q in pairs:                       # trifunctional and tetrafunctional junctions
+        if deg[p] < 4 and deg[q] < 4 and rng.uniform() < 0.9:
+            keep.append((p, q)); deg[p] += 1; deg[q] += 1
+    for p, q in keep:
+        _draw_chain(a, _bridge(rng, J[p], J[q], n=60, coil=0.42, smooth=2.5), "#3B3B3B", lw=0.95, halo=2.2, rng=rng, piece=12)
+    a.plot(J[deg > 2, 0], J[deg > 2, 1], "o", ms=4.4, mfc=BLUE, mec="white", mew=0.6, zorder=10)
+    a.text(0.08, 4.52, r"(a) junctions ($\bullet$) tie strands together", va="top", color=BLUE, bbox=BB, **TX)
 
-    def smooth(pts, n=80):
-        pts = np.asarray(pts, float); t = np.linspace(0, 1, len(pts))
-        sp = make_interp_spline(t, pts, k=min(3, len(pts) - 1))
-        return sp(np.linspace(0, 1, n))
+    # (b) cross-linked: one strand between two junctions, relaxed and after an affine stretch
+    b = axs[0][1]; frame(b)
+    # one strand = a coiled random walk; junctions sit at its two ends; stretching is affine about its centre
+    r_ = np.random.default_rng(21)
+    coil = _wlc(r_, 160, (0.0, 0.0), 0.0, sig=0.55, step=0.05)
+    ee = coil[-1] - coil[0]; th = -np.arctan2(ee[1], ee[0])
+    Rm = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    coil = (coil - coil.mean(0)) @ Rm.T
+    coil *= 1.7 / np.hypot(*ee)
+    lam = 2.2
+    for (cen, F, tag) in [((2.6, 2.85), (1.0, 1.0), r"relaxed"), ((2.25, 1.3), (lam, 1 / np.sqrt(lam)), r"stretched")]:
+        st = coil * np.array(F) + np.array(cen)
+        b.plot(st[:, 0], st[:, 1], color="#3B3B3B", lw=1.1)
+        for P, sgn in ((st[0], -1), (st[-1], 1)):
+            for ang in (np.deg2rad(140), np.deg2rad(220)) if sgn < 0 else (np.deg2rad(40), np.deg2rad(-40)):
+                stub = _bridge(np.random.default_rng(int(abs(100 * ang))), P,
+                               P + 0.55 * np.array([np.cos(ang), np.sin(ang)]), n=24, coil=0.5)
+                b.plot(stub[:, 0], stub[:, 1], color="0.68", lw=0.9)
+            b.plot(*P, "o", ms=4.4, mfc=BLUE, mec="white", mew=0.6, zorder=10)
+        b.text(st[-1, 0] + 0.55, cen[1], tag, fontsize=6.6, color="0.3", va="center")
+    b.add_patch(FancyArrowPatch((2.5, 2.35), (2.5, 1.85), arrowstyle="-|>", mutation_scale=7, lw=0.7, color="0.3"))
+    b.text(0.08, 4.52, r"(b) junctions fix the strand ends;", va="top", **TX)
+    b.text(0.08, 4.14, r"the strand deforms with the network", va="top", **TX)
+    b.text(0.08, 0.42, r"$n$ segments: stretch limit $\lambda_L\approx\sqrt{n}$", **TX)
+    b.text(0.08, 0.07, r"energy is stored and recovered", **TX)
 
-    def wavy(p, q, amp=0.5, k=3):
-        p, q = np.asarray(p, float), np.asarray(q, float)
-        d = q - p; L = np.hypot(*d); nrm = np.array([-d[1], d[0]]) / L
-        t = np.linspace(0, 1, 2 + k)
-        pts = [p + ti * d + (amp * rng.uniform(-1, 1) if 0 < i < len(t) - 1 else 0) * nrm for i, ti in enumerate(t)]
-        return smooth(pts)
+    # (d) entangled: long coiled chains that interpenetrate, no junctions
+    d = axs[1][0]; frame(d)
+    box = (0.15, 6.45, 0.15, 3.72)
+    for k in range(6):
+        st = (rng.uniform(0.8, 5.8), rng.uniform(0.6, 3.3))
+        p = _wlc(rng, 520, st, rng.uniform(0, 2 * np.pi), sig=0.42, step=0.07, box=box)
+        _draw_chain(d, p, CH[k], lw=1.25, halo=3.0, rng=rng, piece=14)
+    d.text(0.08, 4.52, r"(d) long coiled chains interpenetrate;", va="top", bbox=BB, **TX)
+    d.text(0.08, 4.17, r"no junctions", va="top", bbox=BB, **TX)
 
-    heads = [(1, r"molecular architecture"), (26.5, r"molecular constraints"), (52, r"homogenized parameters"),
-             (77, r"macroscopic response")]
-    for i, (x, t) in enumerate(heads):
-        ax.text(x + 11, 49.5, "(" + "abcd"[i] + ") " + t, ha="center", fontsize=8.5)
+    # (e) entangled: one chain confined by its neighbours to a tube; escapes by reptation
+    e = axs[1][1]; frame(e)
+    t = np.linspace(0, 1, 500)
+    path = np.column_stack([0.6 + 5.4 * t, 2.2 + 0.7 * np.sin(2 * np.pi * 1.05 * t) + 0.22 * np.sin(2 * np.pi * 2.6 * t)])
+    tang = np.gradient(path, axis=0); tang /= np.linalg.norm(tang, axis=1)[:, None]
+    nrm = np.column_stack([-tang[:, 1], tang[:, 0]])
+    tube = 0.40
+    for sgn in (1, -1):
+        e.plot(*(path + sgn * tube * nrm).T, color="0.55", lw=0.7, ls=(0, (3, 1.6)))
+    wn = np.cumsum(np.random.default_rng(4).normal(0, 1, 500)); wn -= np.convolve(np.pad(wn, 60, mode="edge"), np.ones(121) / 121, "valid")
+    kk = np.exp(-0.5 * (np.arange(-15, 16) / 3.2) ** 2); kk /= kk.sum()
+    wig = np.convolve(np.pad(wn, 15, mode="edge"), kk, "valid"); wig = 0.30 * wig / np.abs(wig).max()
+    chain = path + wig[:, None] * nrm
+    e.plot(*chain[30:].T, color=PURPLE, lw=1.4)
+    for sgn in (1, -1):
+        for s0 in np.linspace(0.03, 0.97, 10):
+            k = int(s0 * 499); pt = path[k] + sgn * (tube + 0.17 + rng.uniform(0, 0.12)) * nrm[k]
+            if np.min(np.hypot(*(path - pt).T)) > tube + 0.1:
+                e.plot(*pt, "o", ms=4.4, mfc="0.82", mec="0.35", mew=0.5)
+    e.add_patch(FancyArrowPatch(tuple(chain[32]), tuple(chain[32] - 0.8 * tang[32]), arrowstyle="-|>",
+                                mutation_scale=7, lw=0.9, color=PURPLE))
+    e.text(0.08, 4.52, r"(e) neighbouring chains ($\circ$) confine", va="top", **TX)
+    e.text(0.08, 4.14, r"it to a tube: a topological constraint", va="top", **TX)
+    e.text(0.08, 0.42, r"it escapes by sliding along the tube", **TX)
+    e.text(0.08, 0.07, r"(reptation) over a time $\tau_d$", **TX)
 
-    # (a) cross-linked network (top) and entangled chains (bottom)
-    box(1, 26, 22, 21.5); box(1, 2.5, 22, 21.5)
-    ax.text(12, 45.2, r"cross-linked", ha="center", fontsize=7.5)
-    nodes = np.array([[4.5 + 4.4 * i + rng.uniform(-0.9, 0.9), 30.6 + 4.4 * j + rng.uniform(-0.9, 0.9)]
-                      for j in range(3) for i in range(4)])
-    for a_ in range(len(nodes)):
-        for b_ in range(a_ + 1, len(nodes)):
-            if np.hypot(*(nodes[a_] - nodes[b_])) < 6.0:
-                c = wavy(nodes[a_], nodes[b_], amp=0.7); ax.plot(c[:, 0], c[:, 1], color="0.2", lw=0.8)
-    ax.plot(nodes[:, 0], nodes[:, 1], "o", ms=3.2, color=BLUE, zorder=5)
-    ax.text(12, 27.0, r"covalent junctions (dots)", ha="center", fontsize=6.5, color=BLUE)
-    ax.text(12, 21.7, r"entangled, not cross-linked", ha="center", fontsize=7.5)
-    cols = ["0.15", "0.35", "0.55", "0.25", "0.45"]
-    for k in range(5):
-        y0 = 6 + 3.0 * k
-        pts = [[2.5, y0 + rng.uniform(-2, 2)]] + [[2.5 + 3.4 * i, y0 + rng.uniform(-4.5, 4.5)] for i in range(1, 6)]
-        pts = np.clip(pts, [2.5, 6.5], [21.5, 19.5])
-        c = smooth(pts); ax.plot(c[:, 0], c[:, 1], color=cols[k], lw=0.9)
-    ax.text(12, 3.2, r"long chains, no junctions", ha="center", fontsize=6.5, color="0.35")
-    arrow(23.5, 36.7, 26.0, 36.7); arrow(23.5, 13.2, 26.0, 13.2)
-
-    # (b) constraints
-    box(26.5, 26, 22, 21.5); box(26.5, 2.5, 22, 21.5)
-    p, q = np.array([29.5, 37.5]), np.array([45.5, 37.5])
-    c = wavy(p, q, amp=1.6, k=6); ax.plot(c[:, 0], c[:, 1], color="0.2", lw=1.0)
-    ax.plot(*zip(p, q), "o", ms=4, color=BLUE, zorder=5)
-    ax.annotate("", xy=(45.5, 33.2), xytext=(29.5, 33.2), arrowprops=dict(arrowstyle="<->", lw=0.6))
-    ax.text(37.5, 31.2, r"strand of $n$ segments", ha="center", fontsize=6.8)
-    ax.text(37.5, 44.3, r"permanent: ends fixed", ha="center", fontsize=7)
-    ax.text(37.5, 28.0, r"stretch limited, $\lambda\le\sqrt{n}$", ha="center", fontsize=6.8)
-    ax.text(37.5, 41.4, r"$\nu$ strands per volume", ha="center", fontsize=6.8, color=BLUE)
-    # tube
-    tx = np.linspace(28.5, 46.5, 50); ty = 13 + 1.6 * np.sin((tx - 28.5) / 18 * 2 * np.pi)
-    ax.plot(tx, ty + 1.9, color=GREY, lw=0.8, ls=(0, (3, 1.5))); ax.plot(tx, ty - 1.9, color=GREY, lw=0.8, ls=(0, (3, 1.5)))
-    cy = ty + 0.9 * np.sin((tx - 28.5) * 2.2)
-    ax.plot(tx[:44], cy[:44], color="0.2", lw=1.0)
-    arrow(41.5, 7.2, 46.5, 7.2, c="0.3", lw=0.8)
-    ax.text(37.5, 21.2, r"topological: no crossing", ha="center", fontsize=7)
-    ax.text(37.5, 18.2, r"confined to a tube", ha="center", fontsize=6.8, color="0.4")
-    ax.text(37.5, 4.2, r"slides out over time $\tau_d$", ha="center", fontsize=6.8)
-    arrow(49, 25, 51.5, 25)
-
-    # (c) homogenized parameters
-    box(52, 2.5, 22, 45, ec=BLUE, lw=1.3)
-    groups = [(41.0, r"network (strands)", r"$C_R=\nu kT$,\ $\lambda_L=\sqrt{n}$"),
-              (28.5, r"intermolecular (glass)", r"$\sigma_Y$,\ $\dot\varepsilon_0$"),
-              (16.0, r"process zone", r"$\hat\sigma$,\ $\Gamma_0$")]
-    for y, g, pp in groups:
-        ax.text(53.5, y + 2.6, g, fontsize=7, color="0.4", style="italic")
-        ax.text(53.5, y - 1.2, pp, fontsize=9)
-    ax.text(63, 5.2, r"averages over many" "\n" r"strands; no chains resolved", ha="center", fontsize=6.5, color="0.35")
-    arrow(74.5, 25, 77, 25)
-
-    # (d) response: sketch of stress-strain, then two structures
-    box(77, 26, 22, 21.5); box(77, 2.5, 22, 21.5)
-    x0, y0, sx, sy = 79.5, 28.8, 17.5, 14.0
-    ax.plot([x0, x0], [y0, y0 + sy], color="black", lw=0.7); ax.plot([x0, x0 + sx], [y0, y0], color="black", lw=0.7)
-    e = np.linspace(0, 1, 200)
-    sig = np.where(e < 0.08, e / 0.08 * 0.55, 0.55 - 0.08 * np.sin(np.clip((e - 0.08) / 0.18, 0, 1) * np.pi / 2)
-                   + 0.75 * np.clip(e - 0.30, 0, None) ** 2.2 / 0.7 ** 2.2)
-    ax.plot(x0 + sx * e, y0 + sy * sig, color="black", lw=1.1)
-    ax.text(x0 + 1.6, y0 + sy * 0.6, r"$\sigma_Y$", fontsize=7.5)
-    ax.text(x0 + 0.27 * sx, y0 + sy * 0.28, r"softening", fontsize=6.3, color="0.35")
-    ax.text(x0 + 0.40 * sx, y0 + sy * 0.86, r"hardening" "\n" r"$C_R$, $\lambda_L$ (assumed)", fontsize=6.3, color=BLUE, ha="center")
-    ax.text(x0 + sx, y0 - 1.6, r"strain", fontsize=6.5, ha="right"); ax.text(x0 - 0.8, y0 + sy, r"stress", fontsize=6.5,
-                                                                          ha="right", rotation=90, va="top")
-    ax.text(88, 45.2, r"(sketch)", fontsize=6.3, color="0.45", ha="center")
-    ax.text(88, 20.4, r"DCB: toughness $\Gamma_{ss}$", ha="center", fontsize=7.2)
-    ax.text(88, 17.2, r"$\dot\varepsilon\sim10^{-3}\,\mathrm{s}^{-1}$", ha="center", fontsize=6.8)
-    ax.text(88, 11.6, r"plate impact: spall $P_s$", ha="center", fontsize=7.2)
-    ax.text(88, 8.4, r"$\dot\varepsilon\sim10^{4}$--$10^{6}\,\mathrm{s}^{-1}$", ha="center", fontsize=6.8)
-    ax.text(88, 4.3, r"rankings can differ", ha="center", fontsize=6.5, color=BLUE)
-    ax.plot([79, 97], [14.6, 14.6], color="0.8", lw=0.6)
-
-    # length-scale bar
-    ax.add_patch(FancyArrowPatch((3, 0.6), (97, 0.6), arrowstyle="<->", mutation_scale=7, lw=0.7, color="0.3"))
-    ax.text(3, -1.6, r"$\sim1$ nm", fontsize=7, va="top"); ax.text(97, -1.6, r"$\sim1$ mm", fontsize=7, va="top", ha="right")
-    ax.text(50, -1.6, r"about six orders of magnitude in length", fontsize=7, va="top", ha="center")
-    ax.set_ylim(-4.5, 51)
+    # (c), (f) one model; the only difference is tau = inf (permanent) or finite (released over tau_d)
+    LM, YM = 2.6, 19.5
+    for r, ax in enumerate((axs[0][2], axs[1][2])):
+        ax.set_xlim(1, 2.75); ax.set_ylim(0, YM)
+        ax.set_xticks([1, 1.5, 2, 2.5]); ax.set_yticks([])
+        ax.set_ylabel(r"stress", labelpad=2)
+        if r == 1:
+            ax.set_xlabel(r"stretch $\lambda$", labelpad=1)
+        else:
+            ax.set_xticklabels([])
+    c = axs[0][2]
+    lam_, sg = _fene_uniaxial(np.inf, lam_max=LM, unload=True)
+    c.plot(lam_, sg, color=PURPLE, lw=1.6)
+    c.text(1.05, 19.0, r"(c) loading = unloading:", va="top", **TX)
+    c.text(1.05, 17.0, r"elastic, nearly rate-", va="top", **TX)
+    c.text(1.05, 15.0, r"independent (ideal network)", va="top", **TX)
+    c.annotate(r"slope set by $\nu kT$", xy=(1.35, 1.4), xytext=(1.55, 4.6), arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
+    c.annotate(r"stiffens as $\lambda\to\lambda_L$", xy=(2.45, 12.5), xytext=(1.6, 10.2),
+               arrowprops=dict(arrowstyle="-", lw=0.5), **TX)
+    f = axs[1][2]
+    lf, sf = _fene_uniaxial(30.0, lam_max=2.45)
+    f.plot(lf, sf, color="0.15", lw=1.3); f.plot(lf[-1], sf[-1], "x", color="0.15", ms=5, mew=1.1)
+    f.text(1.05, 13.0, r"fast ($\dot\varepsilon\tau_d\gg1$): rubber-like," "\n" r"then yields or breaks ($\times$)",
+           fontsize=6.6, va="top", ha="left", color="0.15", zorder=20)
+    lw_, sw = _fene_uniaxial(1.0, lam_max=LM, unload=True)
+    k = np.argmax(lw_)
+    f.fill(lw_, sw, color=ORANGE, alpha=0.2, lw=0)
+    f.plot(lw_[:k + 1], sw[:k + 1], color=ORANGE, lw=1.3); f.plot(lw_[k:], sw[k:], color=ORANGE, lw=1.0, ls="--")
+    f.text(2.62, sw[k] + 0.4, r"$\dot\varepsilon\tau_d\approx1$", fontsize=6.6, color=ORANGE, ha="right")
+    f.annotate(r"dissipated", xy=(2.25, 2.3), xytext=(1.62, 5.6), fontsize=6.4, color=ORANGE,
+               arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
+    f.annotate(r"permanent set", xy=(lw_[-1], 0.1), xytext=(1.05, 3.2), fontsize=6.4, color=ORANGE,
+               arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
+    ls_, ss = _fene_uniaxial(0.1, lam_max=LM)
+    f.plot(ls_, ss, color=GREEN, lw=1.3)
+    f.text(2.73, 0.55, r"slow: flows", fontsize=6.6, color=GREEN, ha="right", va="bottom",
+           bbox=dict(fc="white", ec="none", pad=0.3, alpha=0.8), zorder=20)
+    f.text(1.05, 19.0, r"(f) solid-like if fast," "\n" r"liquid-like if slow", va="top", **TX)
     save(fig, "fig0_schematic")
 
 
