@@ -1,0 +1,174 @@
+% Living manuscript, EML special issue "AI and Computational Mechanics for Materials Design" (VSI: AI & CM)
+% Build: latexmk -pdf main.tex   (figures: python manuscript/figures/make_figures.py from the repo root)
+\documentclass[preprint,12pt,authoryear]{elsarticle}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,citecolor=blue!50!black,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{setspace}
+\onehalfspacing
+\graphicspath{{figures/}}
+
+% A gap that the current work does not fill. Shown in red so that it cannot be mistaken for a result.
+\newcommand{\gap}[1]{\textcolor{red!70!black}{[\textbf{Gap:} #1]}}
+\newcommand{\shat}{\hat\sigma}
+\newcommand{\sY}{\sigma_Y}
+\newcommand{\Gss}{\Gamma_{ss}}
+
+\journal{Extreme Mechanics Letters}
+
+\begin{document}
+\begin{frontmatter}
+\title{How polymer network architecture reaches crack growth resistance: a crack-tip mechanics basis for data-driven design of glassy networks}
+\tnotetext[t1]{Working title. Living draft v0.1, \today. Results through repository commit 017fab2 (basu56/EML\_Polymer\_Fracture).}
+
+\author[pu]{Dibya Jyoti Basu\fnref{fa}}
+\fntext[fa]{\textcolor{red!70!black}{[Gap: co-authors, affiliations and corresponding author to be set by Kutai]}}
+\address[pu]{School of Aeronautics and Astronautics, Purdue University, West Lafayette, IN 47907, USA}
+
+\begin{abstract}
+\gap{The abstract is written last, once the main point is fixed. Working one-sentence conclusion (Weitz): in a crack-tip model of a glassy network, architecture reaches the steady-state toughness through the process zone and the yield stress, not through the entropic network stiffness, and the strength ratio $\shat/\sY$ sets how strongly a change in architecture is amplified.}
+\end{abstract}
+
+\begin{keyword}
+polymer networks \sep crack growth resistance \sep cohesive zone \sep small-scale yielding \sep glassy thermosets \sep materials design
+\end{keyword}
+\end{frontmatter}
+
+%===========================================================================================================
+\section{Introduction}
+%===========================================================================================================
+The resistance of a polymer to crack growth is decided at the crack tip, far above the scale of the molecules that make it. A crack advances when the energy released by the structure, $G$, reaches the fracture energy of the material, $\Gamma$ \citep{Anderson2017}. In a polymer network, $\Gamma$ contains the energy to break the strands that cross the crack plane, $\Gamma_0$, and the energy dissipated by the material that deforms around the advancing tip \citep{Lake1967,Tvergaard1992,ChenSuo2026}. The architecture of the network acts on both. The density of elastically active strands $\nu$, the number of segments per strand $n$ and the network defects set the energy and strength of the process zone, the yield stress of the glass and the stiffening of the network at large stretch \citep{Arruda1993,Wang2014}. Which of these parameters governs fracture and impact resistance is not settled for glassy thermosets. Loosening a model epoxy network nearly triples its initiation fracture energy while it lowers the yield stress \citep{Espuche1995}, and two epoxies cured with different hardeners rank in opposite order in quasi-static fracture and in plate-impact spall \citep{Pepper2018}. Data-driven methods offer a route to such structure--property relations: polymer informatics already predicts properties such as the glass transition temperature from chemical structure \citep{Audus2017,Kim2018}. Toughness, however, is not a property of the network alone. It is the outcome of an energy balance in which one molecular parameter can strengthen the process zone and the surrounding glass at the same time, with opposite effects on $\Gamma$. A model trained on architecture and measured toughness alone would therefore learn a correlation between competing contributions. For artificial intelligence to identify which architectural parameters matter and how they combine, it needs to know through which physical quantities each parameter enters the crack-tip energy balance, and how strongly the balance amplifies each one.
+
+In this work, we determine how network architecture enters the steady-state crack growth resistance of an idealized glassy network, as the mechanics layer of an AI-guided search over architecture. We model mode-I crack growth in a small-scale-yielding boundary layer, with a cohesive law for the process zone and finite-strain glassy plasticity with an eight-chain network in the bulk, and verify it against \citet{Tvergaard1992}. Architecture enters through the cohesive energy $\Gamma_0$ and strength $\shat$, the yield stress $\sY$, and the network modulus $C_R=\nu kT$ and locking stretch $\lambda_L=\sqrt{n}$. Plastic dissipation amplifies the steady-state toughness by a factor that rises from 1.10 to 1.91 as the strength ratio $s=\shat/\sY$ increases from 2.25 to 3.0. By contrast, the entropic network changes the toughness by 2--3\%, because the plastic strains at the crack tip stay below 0.06. Combined with literature data for epoxies, this reduces the architecture sensitivity of toughness to the competition between cohesive strength and yield stress, multiplied by a gain that rises from 0.9 to 3.2 with $s$. Together, these results identify the three quantities through which architecture acts in this model class, $\Gamma_0$, $\shat$ and $\sY$, and the one exponent that is not yet sourced: how the cohesive strength depends on strand density. No machine-learning model is trained here; the results define its inputs and its target.
+
+%===========================================================================================================
+\section{Numerical modeling framework}
+%===========================================================================================================
+We consider an idealized glassy polymer network containing a long mode-I crack that grows quasi-statically under small-scale yielding, so that the plastic zone and the process zone are small compared with the crack length and the specimen. The structure then enters only through the stress intensity factor $K$, and we model the crack-tip region as a boundary layer \citep{Rice1968,Tvergaard1992}: a half plane in plane strain, with the Williams mode-I displacement field of amplitude $K$ prescribed on a semicircle of radius $R=10^3R_0$ (Fig.~\ref{fig:model}a). Separation is confined to the ligament ahead of the tip, where a trapezoidal traction--separation law with peak traction $\shat$, shape parameters $\lambda_1=0.15$ and $\lambda_2=0.5$, and work of separation $\Gamma_0$ represents the process zone in which strands break (Fig.~\ref{fig:model}b). The bulk is a finite-strain $J_2$ solid \citep{Simo1988} with the power-law hardening of \citet{Tvergaard1992} ($N=0.1$), $E/\sY=333$ and $\nu_p=0.3$, in parallel with an eight-chain network back-stress \citep{Boyce1988,Arruda1993} of modulus $C_R$ and locking stretch $\lambda_L$ (Fig.~\ref{fig:model}c). Lengths are scaled by $R_0=E\Gamma_0/[3\pi(1-\nu_p^2)\sY^2]$, the plastic-zone size at $K_0=[E\Gamma_0/(1-\nu_p^2)]^{1/2}$, the stress intensity at which an elastic solid would grow the crack; for a glassy epoxy with $\Gamma_0\approx100$~J/m$^2$, $R_0\approx5$--$10~\mu$m. Because $K$ is an unknown of the problem, we grow the crack under arc-length control of the summed opening of the ligament nodes within $R_0$ of the tip, which traces both rising and falling parts of the resistance curve. The equations are solved with mixed P2--P1 triangles in FEniCSx, with element size $h=\Delta_0=10\delta_c$ in the growth band, as in \citet{Tvergaard1992}. Three checks bound the numerical error. An elastic bulk grows the crack at $K/K_0=1.005$--$1.013$. With $R=10^3R_0$ the outer-boundary bias in $K$ is $5\times10^{-4}$ per $R_0$ of growth, compared with $\Delta a/R$ for $R=10^2R_0$. Halving the element size at $s=3.0$ lowers $K$ by at most 2.5\% and the steady-state toughness by about 4\%, and halving the opening increment changes $K$ by less than 1\% (tested at $s=2.5$); the global energy balance closes to 0.3\% of the dissipated energy. From each run we extract the resistance curve $K(\Delta a)$ and the steady-state toughness
+\begin{equation}
+\Gss=\left(K_{ss}/K_0\right)^2\Gamma_0,\qquad A\equiv\Gss/\Gamma_0,
+\label{eq:Gss}
+\end{equation}
+where $K_{ss}$ is the mean of $K$ over the last $R_0$ of growth once it drifts by less than about $0.02K_0$ per $R_0$, after 6--7$R_0$ of growth. A double cantilever beam grows the crack by millimetres, many times $R_0$, so $\Gss$ is the plateau toughness such a test measures. Molecular architecture enters the model at two places (Table~\ref{tab:arch}). In the bulk, the strand density sets $C_R=\nu kT$ and the strand length sets $\lambda_L=\sqrt{n}$ \citep{Arruda1993}. In the process zone and in yield, the strand density sets $\Gamma_0$, $\shat$ and $\sY$ through exponents $a_{\Gamma_0}$, $a_{\shat}$ and $\beta_Y$, which the model takes as inputs and which we source from the literature where possible (Section~\ref{sec:chain}). Within this description the toughness depends on architecture only through $\Gamma_0$ and the dimensionless groups $s$, $C_R/\sY$, $\lambda_L$ and $N$.
+
+\begin{table}[t]
+\centering\small
+\caption{How network architecture enters the model. $\nu$: density of elastically active strands; $n$: Kuhn segments per strand. The model is idealized and does not represent a specific epoxy.}
+\label{tab:arch}
+\begin{tabularx}{\linewidth}{@{}llXX@{}}
+\toprule
+Molecular quantity & Model parameter & Relation & Status \\
+\midrule
+$\nu$ & network modulus $C_R$ & $C_R=\nu kT$ & established \citep{Arruda1993} \\
+$n$ & locking stretch $\lambda_L$ & $\lambda_L=\sqrt{n}$ & established \citep{Arruda1993} \\
+$\nu$ & yield stress $\sY$ & $\sY\propto\nu^{\beta_Y}$ & literature: $\beta_Y=0.03$--$0.10$ at fixed chemistry, $0.2$--$0.4$ when $T_g$ moves (Fig.~\ref{fig:exp}a) \\
+$\nu$, $n$ & cohesive energy $\Gamma_0$ & $\Gamma_0\propto\nu^{a_{\Gamma_0}}$; Lake--Thomas with dense packing gives $a_{\Gamma_0}=-1/2$ & conditional: $a_{\Gamma_0}\approx-0.8$ if measured initiation values equal $\Gamma_0$ (Fig.~\ref{fig:exp}b) \\
+$\nu$ & cohesive strength $\shat$ & $\shat\propto\nu^{a_{\shat}}$; strand counting gives $a_{\shat}=1/2$ & not sourced \\
+defects & effective density $\nu_e$ & $\nu_e=(1-\phi_d)\nu$ & enters through $\nu_e$ only; no separate handle \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%===========================================================================================================
+\section{Results and discussion}
+%===========================================================================================================
+\subsection{Verification against Tvergaard and Hutchinson}
+Before the model can rank architectures, it must reproduce the known amplification of toughness by crack-tip plasticity. For a perfectly plastic bulk ($N=0$, small strain), the steady-state stress intensity is $1.02$, $1.18$ and $1.26K_0$ at $\shat/\sY=2.0$, 2.5 and 2.6, within the reading uncertainty of the values of \citet{Tvergaard1992}, 1.02, 1.2 and 1.3 (Fig.~\ref{fig:verif}b). Closer to their limiting ratio of 2.97, the resistance curves overshoot to 2.2 and $3.3K_0$ and are still falling after $10R_0$ of growth (Fig.~\ref{fig:verif}a). There, a perfectly plastic crack is not mesh-converged in small or in finite strain, so the perfectly plastic model is verified only up to $\shat/\sY=2.6$. With hardening, $N=0.1$, and finite strain, the resistance curve at $s=3.0$ lies within about $0.1K_0$ of \citet{Tvergaard1992} over the $2.5R_0$ of growth they report (Fig.~\ref{fig:amp}a). Above $s=3.0$ the model exceeds their curves by 30--45\% at $\Delta a=1$--$2R_0$, and neither finite strain nor mesh refinement accounts for the difference \gap{origin unresolved; the remaining candidate is the coarse constant-strain elements of the reference solution}. All results below are therefore restricted to $N=0.1$ and $s\le3.0$. These comparisons verify that the equations are solved correctly. They do not validate the model as a description of an epoxy.
+
+\subsection{Plastic dissipation amplifies the cohesive energy}
+If the toughness were set by the process zone alone, $\Gss$ would equal $\Gamma_0$ for every strength ratio. Instead, the crack grows at a stress intensity above $K_0$ for all four ratios, and the excess grows with $s$ (Fig.~\ref{fig:amp}a). Each resistance curve rises after initiation, passes a peak within about $1R_0$, and settles to a steady state over 3--$6R_0$; the peak exceeds the steady state by 1\% at $s=2.25$ and by 17\% at $s=3.0$. The steady-state amplification $A=\Gss/\Gamma_0$ is 1.10, 1.21, 1.45 and 1.91 at $s=2.25$, 2.5, 2.75 and 3.0 (Fig.~\ref{fig:amp}b). A higher cohesive strength requires a higher crack-tip stress before the strands separate, which the yielding glass supplies only by enlarging its plastic zone; the plastic work left in the wake adds to $\Gamma_0$ \citep{Tvergaard1992}. The energy balance of our runs confirms this partition: plastic dissipation and the elastic energy locked in the wake account for $G-\Gamma_0$ to within 2--3\% (checked at $\shat/\sY=2.5$, $N=0$). The curve is convex. Its secant gain $g=d\ln A/d\ln s$ rises from 0.9 to 1.9 and 3.2 across the three intervals, so the same relative change in $\shat/\sY$ moves the toughness more than three times as much at $s\approx2.9$ as at $s\approx2.4$. The value at $s=3.0$ is the least certain: halving the element size lowers it to 1.83, and the steady state there still drifts by $0.02K_0$ per $R_0$. The R-curve overshoot is absent from the monotonic curves of \citet{Tvergaard1992} \gap{its origin is not identified; it does not affect $\Gss$, but it would set the toughness of a crack that becomes unstable at the peak}. For the design question, the amplification curve is the first result: the plastic contribution to toughness depends on architecture only through $s$, and it does so steeply near the strength limit.
+
+\subsection{The entropic network is a minor correction}
+\label{sec:network}
+The network spring is the most direct molecular parameter in the bulk, so we test it at $s=3.0$, where amplification is largest. A stiff network, $C_R=0.3\sY$, lowers $K$ by 1.2--2.6\% in every interval of growth compared with the same mesh without network; for $n=25$ the reduction is 0.7--2.3\% (Fig.~\ref{fig:net}a). In steady state the toughness falls from 1.90 to 1.85 and 1.86, by 2--3\%. A softer network, $C_R=0.1\sY$, changes $K$ by $-1.0$ to $+0.6\%$, within the scatter between intervals, and the strand length changes $K$ by less than 1\%. The reason is the small strain at which the glass yields at the tip. Crack-tip plastic strains reach 0.03 on this mesh and 0.06 on the refined one, where the network adds about 3--5\% to the flow stress of the hardening glass (Fig.~\ref{fig:model}c); the locking stretch is never approached. A network that stiffens only at large stretch cannot change a dissipation that is completed at a few per cent strain. The network effect is the same size as the change from mesh refinement (Fig.~\ref{fig:net}a), so we quote it only as a difference between runs on the same mesh.
+
+This conclusion holds for a glass that hardens after yield. Real glassy epoxies show a yield drop, and there the network could matter by restoring hardening after the drop \citep{Estevez2000}. A homogeneous analysis sets the condition: a yield drop $d$ over a plastic strain $p_s$ in parallel with the network leaves no net softening when $C_R\gtrsim(d/p_s)\sY/3.7$ for $n=4$, slightly more for $n=25$ (Fig.~\ref{fig:net}b). Loose or aged epoxies drop by $d\approx0.15$--$0.3$ over $p_s\approx0.03$--$0.05$ \citep{Mayr1998,Vallo1993}, which would require $C_R\approx0.8$--$2.7\sY$. Rubbery moduli give only $C_R/\sY\approx0.03$--$0.09$ \citep{Espuche1995}, 10 to 90 times less. So the entropic network cannot remove the yield drop of these epoxies, and the absence of a drop in dense, stoichiometric networks must have another origin, consistent with ageing and the distance to $T_g$ \citep{Vallo1993}. At the crack tip, a yield drop changes nothing at $s=2.25$: runs with and without softening agree within 0.4\%, because tip strains of about 1\% never reach $p_s$. Where tip strains would reach $p_s$, near the strength limit, the softening problem is ill-posed and not mesh-converged in our model \gap{whether softening and re-hardening change toughness near the strength limit is open; resolving it needs gradient regularization with an internal length that is not measured for epoxies}.
+
+\subsection{From network architecture to toughness}
+\label{sec:chain}
+With the network spring a minor correction, the steady-state toughness depends on architecture through $\Gamma_0$ and $s$ alone, $\Gss=\Gamma_0A(s)$. Differentiating with respect to strand density,
+\begin{equation}
+\frac{d\ln\Gss}{d\ln\nu}=a_{\Gamma_0}+g(s)\left(a_{\shat}-\beta_Y\right),
+\label{eq:chain}
+\end{equation}
+where $a_{\Gamma_0}$, $a_{\shat}$ and $\beta_Y$ are the log-slopes of $\Gamma_0$, $\shat$ and $\sY$ with $\nu$, and $g(s)$ is the gain of Fig.~\ref{fig:amp}b. Eq.~(\ref{eq:chain}) separates the two contributions. The first term is the process zone alone. The second is a competition: crosslinking strengthens both the cohesive zone and the surrounding glass, and plastic amplification multiplies the difference by $g$, which grows from 0.9 to 3.2 as $s$ approaches its limit.
+
+Of the three exponents, the literature fixes $\beta_Y$ best. Yield stress rises weakly with strand density when the chemistry is fixed, $\beta_Y\approx0.03$--$0.10$, and more steeply, $\beta_Y\approx0.2$--$0.4$, in series where the glass transition temperature moves with $\nu$ (Fig.~\ref{fig:exp}a) \citep{Mayr1998,Vallo1993,Espuche1995,Lesser1997}; \citet{Lesser1997} show that the molecular weight between crosslinks acts on yield only through $T_g$. The same epoxy series also gives a toughness exponent. Its initiation fracture energy falls from 595 to 215~J/m$^2$ as the network tightens, $d\ln G_{Ic}/d\ln\nu=-0.79$, while the yield stress rises (Fig.~\ref{fig:exp}b) \citep{Espuche1995}. In our model, initiation occurs at $K\approx1.0$--$1.2K_0$, close to $\Gamma_0$, so this value most directly measures $a_{\Gamma_0}\approx-0.8$, provided the reported values are initiation values. The cohesive strength exponent $a_{\shat}$ is not sourced. Strand counting gives $a_{\shat}=1/2$; if instead $\shat$ and $\sY$ both follow $T_g$, then $a_{\shat}\approx\beta_Y$, $s$ does not change with $\nu$, and amplification contributes nothing to the architecture dependence. The observation that the initiation toughness of one epoxy falls on a single curve against $\sY$ across composition, temperature and rate \citep{Yamini1980} is consistent with architecture acting through $\sY$, but it does not separate these two readings. The sign of the plateau trend therefore hinges on $a_{\shat}-\beta_Y$. Two measurements would decide it: the shape of the resistance curve at fixed $\nu$, which shows whether amplification is active, and toughness against temperature at fixed $\nu$, which moves $\sY$ without moving the network \gap{no such data identified yet for a series with known $\nu$; Galy et al. (1994), which reports fracture for the Espuche series, is unavailable}.
+
+\subsection{Toward impact: a preliminary rate argument}
+\label{sec:impact}
+The central hypothesis of the impact part of this work is that the architectural control of toughness found above weakens at high rate, because $\sY$ rises with strain rate faster than $\shat$, so $s$ and with it $A$ fall. This part is analytic and preliminary: it applies the quasi-static $A(s)$ at spall rates, which is an assumption. If $\sY$ and $\shat$ have the same rate sensitivity, $s$ is unchanged and two networks keep their quasi-static ranking at every rate. A reversal requires the network with the higher quasi-static $s$ to have the lower $\Gamma_0$, and the rate at which it occurs depends exponentially on the difference between the rate sensitivities of $\sY$ and $\shat$ under a logarithmic rate law. The rate sensitivity of yield is sourced: the activation volume of yield is 2.2~nm$^3$ in all ten networks of \citet{Mayr1998}, so architecture changes the relative rate sensitivity only through $\sY$. The rate sensitivity of $\shat$ is not. The quasi-static toughness ratio of about 4 in the epoxies of \citet{Pepper2018} also exceeds the largest amplification verified here, 1.91, so this argument cannot explain their ranking reversal \gap{rate-dependent crack-tip calculations and a sourced rate sensitivity of $\shat$ are needed before any impact claim}.
+
+\begin{table}[t]
+\centering\small
+\caption{Status of the findings in this draft.}
+\label{tab:status}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Established within the model (verified, reviewed) & $A(s)=1.10$, 1.21, 1.45, 1.91 at $s=2.25$--$3.0$ ($N=0.1$, $E/\sY=333$; $\approx4\%$ mesh uncertainty at 3.0); network effect $-2$ to $-3\%$ in $\Gss$ as a same-mesh difference; homogeneous softening criterion; Eq.~(\ref{eq:chain}) as a derivation. \\
+Sourced from literature & $\beta_Y$ in two regimes; yield-drop magnitudes; $C_R/\sY$ of epoxies; one initiation toughness exponent, $-0.79$; activation volume of yield. \\
+Preliminary or conditional & $a_{\Gamma_0}\approx-0.8$ (if initiation $\approx\Gamma_0$); the rate argument of Section~\ref{sec:impact}. \\
+Open & $a_{\shat}$; softening near the strength limit; $s>3.0$; other $E/\sY$ (finite strain at $E/\sY=40$ does not converge); any rate-dependent crack-tip result; the AI model itself. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%===========================================================================================================
+\section{Conclusions}
+%===========================================================================================================
+We asked through which physical quantities polymer network architecture reaches the crack growth resistance of a glassy network, and how strongly the crack tip amplifies each. In a verified small-scale-yielding model with a cohesive process zone and finite-strain glassy plasticity, plastic dissipation amplifies the cohesive energy by a factor that rises from 1.10 to 1.91 as $\shat/\sY$ increases from 2.25 to 3.0, with a gain that triples over that range. The entropic network, the most direct molecular parameter in the bulk, changes the steady-state toughness by only 2--3\%, because the glass completes its dissipation at crack-tip strains below 0.06, and it is 10 to 90 times too soft to remove the yield drop measured in loose epoxies. Architecture therefore acts through three quantities, $\Gamma_0$, $\shat$ and $\sY$, and its effect on toughness is the process-zone term plus the competition between cohesive strength and yield stress multiplied by the amplification gain. These results hold for an idealized network with a hardening glass, $E/\sY=333$ and $s\le3.0$, under quasi-static loading. Within them, the exponent that decides the sign of the architecture--toughness trend, the dependence of cohesive strength on strand density, is not known, and whether a yield drop changes toughness near the strength limit remains open. For AI-guided design, this reduces the input space from molecular descriptors to $(\Gamma_0, s)$ and names the quantity that must be learned or measured. The next steps are a dataset of amplification curves over $s$, $N$ and $E/\sY$, resistance-curve and temperature data at fixed strand density to identify $a_{\shat}$, and rate-dependent crack-tip calculations to test the impact hypothesis.
+
+\section*{Data availability}
+Code, run histories, review reports and the scripts that draw every figure are at \url{https://github.com/basu56/EML_Polymer_Fracture} (figures: \texttt{manuscript/figures/make\_figures.py}).
+
+%===========================================================================================================
+% Figures (captions written first, following the Weitz guide)
+%===========================================================================================================
+\begin{figure}[p]
+\centering\includegraphics[width=\linewidth]{fig1_model}
+\caption{Crack-tip model and where network architecture enters. (a) Small-scale-yielding boundary layer: the mode-I field of amplitude $K$ is prescribed on $r=R=10^3R_0$, and the crack grows along a cohesive ligament. The bulk carries glassy yield ($\sY$, $N$) and an eight-chain network ($C_R$, $\lambda_L$); the process zone carries $\Gamma_0$ and $\shat$. (b) Trapezoidal traction--separation law, $\lambda_1=0.15$, $\lambda_2=0.5$; its area is $\Gamma_0$. (c) Bulk response in homogeneous plane-strain tension: glassy $J_2$ with $N=0.1$ alone, and with a network $C_R=0.3\sY$ of $n=4$ or 25 segments per strand (elastic strain neglected). The grey band marks the plastic strains reached at the crack tip in the runs of Fig.~\ref{fig:amp} ($p\le0.06$), where the network adds at most 5\% to the flow stress.}
+\label{fig:model}
+\end{figure}
+
+\begin{figure}[p]
+\centering\includegraphics[width=\linewidth]{fig2_verification}
+\caption{Verification against \citet{Tvergaard1992} for a perfectly plastic bulk ($N=0$, small strain, $h=0.11R_0$, $R=10^3R_0$). (a) Resistance curves for $\shat/\sY=2.0$--$2.85$; the sawtooth is the release of individual ligament nodes. (b) Steady-state stress intensity (mean over the last $R_0$ of growth) against $\shat/\sY$. Hollow markers: values read from their Fig.~5 ($\pm0.1K_0$). Where a steady state is reached ($\shat/\sY\le2.6$), the model falls within the reading uncertainty. At 2.75 and 2.85 the curves overshoot and are still falling after $10R_0$ (bars: range over the last $R_0$); a perfectly plastic crack is not mesh-converged there, which limits the verified range to $\shat/\sY\le2.6$.}
+\label{fig:verif}
+\end{figure}
+
+\begin{figure}[p]
+\centering\includegraphics[width=\linewidth]{fig3_amplification}
+\caption{Toughness amplification by crack-tip plasticity ($N=0.1$, finite strain, $E/\sY=333$, no network). (a) Resistance curves for $s=\shat/\sY=2.25$--$3.0$, each grown $6.3$--$7.2R_0$ to steady state. Dashed: $s=3.0$ at half the element size. Hollow markers: \citet{Tvergaard1992}, Fig.~3, $s=3.0$, read by eye ($\pm0.15K_0$). (b) Steady-state amplification $A=\Gss/\Gamma_0=(K_{ss}/K_0)^2$ against $s$, with the secant gain $g=d\ln A/d\ln s$ on each interval. Hollow marker: the half-element-size run at equal crack growth, 4\% lower. $A$ rises from 1.10 to 1.91, and its sensitivity to $s$ more than triples.}
+\label{fig:amp}
+\end{figure}
+
+\begin{figure}[p]
+\centering\includegraphics[width=\linewidth]{fig4_network}
+\caption{The entropic network and crack growth resistance. (a) Change of $K$ relative to the run without network, averaged over intervals of $R_0$ of growth, at $s=3.0$, $N=0.1$, on the same mesh. Grey steps: change from halving the element size, without network. The stiff network, $C_R=0.3\sY$, lowers $K$ by 1--3\% in every interval; $C_R=0.1\sY$ is not resolved, and the strand length ($n=4$ against 25) changes $K$ by less than 1\%. (b) Homogeneous condition for net softening of a glass with a yield drop $d$ over a plastic strain $p_s$, in parallel with the network (plane-strain tension, $p_s=0.04$). Above the lines the net tangent stays positive. Squares: parameters of the crack runs, $d/p_s=0.67$. Box: loose or aged epoxies, $d/p_s\approx3$--$10$ \citep{Mayr1998,Vallo1993} and $C_R/\sY\approx0.03$--$0.09$ from rubbery moduli \citep{Espuche1995}. The entropic network of these epoxies is 10 to 90 times too soft to remove their yield drop.}
+\label{fig:net}
+\end{figure}
+
+\begin{figure}[p]
+\centering\includegraphics[width=\linewidth]{fig5_exponents}
+\caption{Literature data for epoxy networks. (a) Yield stress against strand density, each series normalized by its densest network: lower yield stress of \citet{Vallo1993}, \citet{Mayr1998} and \citet{Espuche1995}. Strand densities are computed from Miller--Macosko theory \citep{Miller1976} for Vallo and Mayr, and are the theoretical values reported by Espuche. Grey lines: $\beta_Y=0.1$ and 0.3. Series at fixed chemistry give $\beta_Y\approx0.03$--$0.10$; series in which $T_g$ moves give 0.2--0.4. (b) Initiation fracture energy $G_{Ic}$, from $K_{Ic}$ and $E$ in plane strain with Poisson's ratio 0.35 assumed, and yield stress against strand density \citep{Espuche1995}. Loosening the network raises $G_{Ic}$ 2.8-fold while $\sY$ falls by 25\%. Values are digitized from figures or taken from tables.}
+\label{fig:exp}
+\end{figure}
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{refs}
+
+%===========================================================================================================
+\clearpage
+\appendix
+\section*{Living-document notes (not for submission)}
+\begin{itemize}
+\item \textbf{Main point (Weitz, one sentence).} Architecture reaches steady-state toughness through $\Gamma_0$, $\shat$ and $\sY$, not through the entropic network stiffness, and $s=\shat/\sY$ sets how strongly a change in architecture is amplified. To be revisited when $a_{\shat}$ or a rate-dependent result arrives.
+\item \textbf{Same-window comparisons.} Network and mesh differences in this draft are evaluated over identical growth windows ($5.3$--$6.3R_0$ for steady state). The earlier note in file 21 compared the no-network tail at $6.3R_0$ with network tails at $7.2R_0$ (1.907 vs 1.834); the same-window values are 1.899, 1.847 ($n=4$) and 1.858 ($n=25$).
+\item \textbf{Gaps flagged in red} are not filled with plausible text. Each needs data, a calculation or a decision by Kutai.
+\item \textbf{AI framing.} No ML result exists. The introduction states the motivation; the conclusions state the planned role.
+\item \textbf{Two-paragraph introduction and one-paragraph framework} follow Kutai's instruction; the framework paragraph is long and may be split after review.
+\end{itemize}
+\end{document}
