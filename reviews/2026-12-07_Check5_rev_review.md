@@ -78,3 +78,14 @@ Both effects are present, and they apply to different parts of the result.
 - **Interpretation:** R5-1 and R5-2 are met, apart from the §3a heading (R6-1).
 - **Softening:** exploratory only. No softening result may be quoted as a number or an ordering until R6-3 test 3 is done.
 - **No re-review needed for R6-1 and R6-2** (wording). R6-3 results come back for review.
+
+## Addendum (10:55Z): R6-3 results reported by the developer (not re-run by the reviewer)
+- **(1) Prandtl control.** K rises faster than SOFT2_none and stalls at 0.19 R0. This supports the limit-load reading, but only up to 0.19 R0.
+- **(2) Softening at s = 2.5.** It reaches a steady state (K tail 1.20, Γ ≈ 1.44). The softening implementation shows no artefact below the limit.
+- **(3) n4/C0.3 at h/2 against h.** K is 2.44 vs 1.81 at 0.1 R0. The network does not regularise the problem, so the bounded levels and the n-ordering are mesh-set. The developer has withdrawn them. **This closes R6-3, and it closes R6-1 and R6-2 (wording fixed).**
+- **New caveat (R6-4).**
+  - The h/2 run at s = 3.0 gives Γss = 1.836, against 1.907 at h. The network effect on the h mesh is 1.834 vs 1.907. These two differences are the same size (about 4%).
+  - Network effects in A must therefore be quoted as same-mesh differences, with the mesh uncertainty stated beside them. They are not absolute values.
+  - Refining the mesh lowers Γss here, which is the opposite of the trend T&H report. Note this when comparing with Fig. 3.
+  - n25/C0.3 = 1.839 vs n4/C0.3 = 1.834: strand length has no resolved effect.
+- **Overstress regularisation (m = 0.05):** acceptable as a class-B choice. Its pass criterion is h-independence of K(Δa) at h vs h/2 for the n4 case. Results come back for review.
