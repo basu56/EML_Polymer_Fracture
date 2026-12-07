@@ -43,10 +43,20 @@ def rcurve(path):
     return d["da_over_R0"][m], d["K_over_K0"][m]
 
 
+def kss(x, y, a, b):
+    """Crack-growth-weighted steady-state K: sqrt of the trapezoidal mean of K^2 over a <= da <= b (review M1).
+    Weighting by da gives no weight to the vertical node-release drops of the sawtooth."""
+    m = (x >= a) & (x <= b)
+    xs, k2 = x[m], y[m] ** 2
+    return np.sqrt(np.trapezoid(k2, xs) / (xs[-1] - xs[0]))
+
+
+WIN = (5.33, 6.33)   # last R0 common to every N = 0.1 run (the s = 3.0 reference run ends at 6.33 R0)
+
+
 def tail(x, y, end=None):
     end = x[-1] if end is None else end
-    w = (x >= end - 1.0) & (x <= end)
-    return y[w].mean()
+    return kss(x, y, end - 1.0, end)
 
 
 def save(fig, name):
@@ -148,9 +158,6 @@ def fig1():
     t = np.linspace(1e-4, 1.45, 600)
     p = p_of_t(t)
     sj = j2_powerlaw(p)
-    c.axvspan(0, 0.06, color="#EDEDED", lw=0)
-    c.annotate(r"crack-tip range", xy=(0.03, 1.0), xytext=(0.25, 0.92), fontsize=6.5, color="0.35",
-               va="center", arrowprops=dict(arrowstyle="-", lw=0.4, color="0.35"))
     c.plot(p, sj, color=PURPLE, lw=1.8)
     c.plot(p, sj + network_mises(t, 0.3, 4), color=ORANGE, lw=1.2)
     c.plot(p, sj + network_mises(t, 0.3, 25), color=GREEN, lw=1.2, ls="--")
@@ -183,9 +190,9 @@ def fig2():
         x, y = rcurve(V / name / "history.csv")
         a.plot(x, y, color=col, lw=0.8)
         dy = {2.0: 0.0, 2.5: -0.07, 2.6: 0.07}.get(s, 0.0)
-        a.text(x[-1] + 0.2, y[w1m(x)].mean() + dy, rf"${s:g}$", color=col, fontsize=7.5, va="center")
+        a.text(x[-1] + 0.2, tail(x, y) + dy, rf"${s:g}$", color=col, fontsize=7.5, va="center")
         w1 = x >= x[-1] - 1; w2 = (x >= x[-1] - 2) & ~w1
-        ends.append((s, y[w1].mean(), y[w1].min(), y[w1].max(), y[w1].mean() - y[w2].mean()))
+        ends.append((s, tail(x, y), y[w1].min(), y[w1].max(), tail(x, y) - tail(x, y, x[-1] - 1)))
     a.axhline(1, color=GREY, lw=0.6)
     a.text(10.9, 3.12, r"$\hat\sigma/\sigma_Y$", fontsize=8)
     a.set_xlim(0, 12.2); a.set_ylim(0.8, 3.3)
@@ -222,8 +229,8 @@ def fig3():
     for (s, f), col in zip(AMP, SHADES):
         x, y = rcurve(V / f)
         a.plot(x, y, color=col, lw=1.5 if s < 3 else 1.9)
-        k = tail(x, y)
-        a.text(7.45, k + (0.03 if s == 3.0 else 0), rf"${s:.2f}$".replace("3.00", "3.0").replace("2.50", "2.5"),
+        k = kss(x, y, *WIN)
+        a.text(7.45, tail(x, y) + (0.03 if s == 3.0 else 0), rf"${s:.2f}$".replace("3.00", "3.0").replace("2.50", "2.5"),
                color=col, fontsize=7.5, va="center")
         S.append(s); A.append(k ** 2)
     xh, yh = rcurve(V / "rev6/FSF_s3.0_h2.csv")
@@ -241,7 +248,7 @@ def fig3():
     b.plot(S, A, color=PURPLE, lw=2.2, zorder=2)
     b.plot(S, A, "o", color=PURPLE, ms=4, zorder=3)
     x, y = rcurve(V / "rev6/FSF_s3.0_h2.csv")
-    b.plot([3.0], [tail(x, y, 6.33) ** 2], "o", ms=4, mfc="white", mec=PURPLE, mew=0.8, zorder=3)
+    b.plot([3.0], [kss(x, y, *WIN) ** 2], "o", ms=4, mfc="white", mec=PURPLE, mew=0.8, zorder=3)
     b.text(2.975, 1.83, r"$h/2$", color=PURPLE, fontsize=7, ha="right", va="center")
     for i in range(3):
         g = np.log(A[i + 1] / A[i]) / np.log(S[i + 1] / S[i])
@@ -263,9 +270,9 @@ def windows(f, ref, n=7):
     x, y = rcurve(V / f); xr, yr = ref
     c, v = [], []
     for k in range(n):
-        w, wr = (x >= k) & (x < k + 1), (xr >= k) & (xr < k + 1)
-        if w.sum() and wr.sum():
-            c.append(k + 0.5); v.append(100 * (y[w].mean() / yr[wr].mean() - 1))
+        hi = min(k + 1, x[-1], xr[-1])
+        if hi - k > 0.5:
+            c.append(k + 0.5); v.append(100 * (kss(x, y, k, hi) / kss(xr, yr, k, hi) - 1))
     return np.array(c), np.array(v)
 
 
