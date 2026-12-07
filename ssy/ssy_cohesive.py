@@ -100,6 +100,7 @@ def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mix
         e = ufl.sym(ufl.grad(w))
         return ufl.as_tensor([[e[0, 0], e[0, 1], 0], [e[1, 0], e[1, 1], 0], [0, 0, 0]])
     sY_c = None
+    dt_c = None
     Jd = None
     I3 = ufl.Identity(3)
     Kb = lmbda + 2 * mu / 3
@@ -161,6 +162,29 @@ def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mix
                 w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu_eff)) / dh
             sv = sY_c * w ** Nh
             dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu_eff), 0.0)
+        elif params.get("vp_m", 0.0) > 0:
+            # Rate-dependent (power-law overstress) flow with yield softening, implicit (backward Euler):
+            #   dp/dt = edot0 (sigma_e / sigma_f(p))^(1/m),  sigma_f(p) = sY [1 - d (1 - exp(-p/p_s))].
+            # Time enters only through Lambda * dt_c, Lambda = edot0 T (T = time per K0 of load in phase A, per dc/2
+            # of window opening in the arc phase) and dt_c = the step's load increment in those units.
+            # Return: r(z) = q_tr - 3 mu e^z - sigma_f(p_n + e^z) (e^z / (Lambda dt))^m = 0 in z = ln dp; r is
+            # monotone decreasing in z when 3 mu exceeds the softening slope, so Newton in z is safe. The rate
+            # dependence regularizes softening (a loading-rate-dependent length), the reason it was added (R5-5).
+            d_s, p_s, m_v, Lam = params.get("soft", 0.0), params["p_soft"], params["vp_m"], params["vp_Lambda"]
+            dt_c = fem.Constant(msh, default_scalar_type(1.0))
+            def sf(pv):
+                return sY_c * (1 - d_s * (1 - ufl.exp(-pv / p_s)))
+            tau_r = Lam * dt_c
+            z = ufl.min_value(ufl.ln(tau_r) + ufl.ln(q_tr / sf(p_n)) / m_v, ufl.ln(q_tr / (3 * mu_eff)))
+            z = ufl.max_value(z, -60.0)
+            for _ in range(16):
+                ez = ufl.exp(z)
+                ov = (ez / tau_r) ** m_v
+                rr = q_tr - 3 * mu_eff * ez - sf(p_n + ez) * ov
+                dsf = -sY_c * d_s / p_s * ufl.exp(-(p_n + ez) / p_s)
+                dr = -3 * mu_eff * ez - dsf * ez * ov - sf(p_n + ez) * m_v * ov
+                z = ufl.max_value(z - rr / dr, -60.0)
+            dp = ufl.exp(z)
         elif params.get("soft", 0.0) > 0:
             # Intrinsic yield softening of a glass (yield drop), e.g. Boyce, Parks & Argon (1988) class:
             #   sigma_f(p) = sY [1 - d (1 - exp(-p/p_s))],  d = fractional drop, p_s = softening strain scale.
@@ -213,7 +237,7 @@ def constitutive(msh, uu, pr, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mix
     sig = S_res
     from types import SimpleNamespace
     return SimpleNamespace(I3=I3, Kb=Kb, finite=finite, Fn_hist=Fn_hist, grad3=grad3, Jd=Jd, S_res=S_res, meas=meas,
-                           hist_new=hist_new, sig_cauchy=sig_cauchy, dp=dp, sY_c=sY_c, eps3=eps3)
+                           hist_new=hist_new, sig_cauchy=sig_cauchy, dp=dp, sY_c=sY_c, eps3=eps3, dt_c=dt_c)
 
 
 def run(params: dict, outdir: Path):
@@ -292,6 +316,7 @@ def run(params: dict, outdir: Path):
     C_ = constitutive(msh, uu, pr if mixed else None, ep_n, p_n, epsn, QT, params, mu, lmbda, E, Hh, mixed, elastic)
     I3, Kb, finite, Fn_hist, grad3, Jd = C_.I3, C_.Kb, C_.finite, C_.Fn_hist, C_.grad3, C_.Jd
     S_res, meas, hist_new, sig_cauchy, dp, sY_c = C_.S_res, C_.meas, C_.hist_new, C_.sig_cauchy, C_.dp, C_.sY_c
+    dt_c = C_.dt_c
     sig = S_res
 
     # cohesive law on the ligament, opening delta = 2 u_y (half model)
@@ -591,6 +616,8 @@ def run(params: dict, outdir: Path):
     lam_tip = lambda: 2 * u.x.array[map1][lig_order[0]] / dc
     while state["K"] < Kmax:
         K_try = state["K"] + dK
+        if dt_c is not None:
+            dt_c.value = dK / K0
         ok, its = trial(K_try)
         if not ok:
             u.x.array[:] = u_state
@@ -741,6 +768,8 @@ def run(params: dict, outdir: Path):
                 K_p, u_p = state["K"] + sc * prev[2], u_state + sc * prev[1]
             else:
                 K_p, u_p = state["K"], u_state.copy()
+            if dt_c is not None:
+                dt_c.value = dA / (0.5 * dc)
             ok, its, K_new = newton(A_t, c, K_p, u_p)
             if not ok:
                 dA *= 0.5
@@ -986,7 +1015,7 @@ def _write(rows, outdir):
         w.writerows(rows)
 
 
-DEFAULTS = dict(debug=False, N=0.0, soft=0.0, p_soft=0.05, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
+DEFAULTS = dict(debug=False, N=0.0, soft=0.0, p_soft=0.05, vp_m=0.0, vp_Lambda=1.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
                 nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", finite=False, true_traction=False, CR=0.0, n_chain=25.0, unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)

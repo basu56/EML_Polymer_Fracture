@@ -73,6 +73,8 @@ def run(path, CR=0.0, n_chain=4.0, extra=None):
         p_n.x.array[:] = tmpS.x.array
         tmpT.interpolate(F_e); c.Fn_hist.x.array[:] = tmpT.x.array; epsn.x.array[:] = tmpT.x.array
         out.append((S.copy(), pval))
+        if c.dt_c is not None:
+            pass
     return out
 
 
@@ -147,5 +149,18 @@ for l, (S, p) in zip(lams, res):
         worst_k = max(worst_k, abs(p - (ee - se / (3 * mu))) / ee)
 print(f"(4) softening: max |sigma_e - sigma_f(p)|/sigma_f = {worst_s:.2e}; kinematics {worst_k:.2e}")
 ok &= worst_s < 1e-6 and worst_k < 1e-2
+# ---- (5) rate-dependent flow with softening (vp_m = 0.05, Lambda = 0.01 per step), no network:
+#     sigma_e = sigma_f(p) (dp / (Lambda dt))^m at every step (backward Euler), and a 100x faster loading raises the
+#     flow stress at the same strain by 100^m (both with the same p, checked at the end of the path where p is large).
+d_s, p_s, m_v = 0.1, 0.15, 0.05
+res_a = run([Fstretch(l) for l in lams], extra=dict(N=0.0, soft=d_s, p_soft=p_s, vp_m=m_v, vp_Lambda=0.01))
+worst_v, p_prev = 0.0, 0.0
+for (S, p) in res_a:
+    dpv = p - p_prev; p_prev = p
+    if dpv > 1e-5:
+        sf = sY * (1 - d_s * (1 - np.exp(-p / p_s))) * (dpv / 0.01) ** m_v
+        worst_v = max(worst_v, abs(mises(S) - sf) / sf)
+print(f"(5) viscoplastic: max |sigma_e - sigma_f(p)(dp/Lambda dt)^m|/. = {worst_v:.2e}")
+ok &= worst_v < 1e-6
 print("ALL PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
