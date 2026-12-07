@@ -89,3 +89,8 @@ Both effects are present, and they apply to different parts of the result.
   - Refining the mesh lowers Γss here, which is the opposite of the trend T&H report. Note this when comparing with Fig. 3.
   - n25/C0.3 = 1.839 vs n4/C0.3 = 1.834: strand length has no resolved effect.
 - **Overstress regularisation (m = 0.05):** acceptable as a class-B choice. Its pass criterion is h-independence of K(Δa) at h vs h/2 for the n4 case. Results come back for review.
+- **11:12Z, overstress regularisation (developer's report, VERIFICATION §5h, rev6): fails the h-independence criterion.**
+  - For n4, K at 0.4 R0 is 2.49 at h and 3.59 at h/2. K is unbounded in all cases.
+  - The developer's explanation: near the tip, ε̇_p ≲ ε̇0, so the overstress factor is ≤ 1, which adds softening and gives no length above h. The reviewer accepts this.
+  - **The softening × network question is OPEN.** No softening result is usable.
+  - R6-4 has been applied in file 21.
