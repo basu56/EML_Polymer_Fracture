@@ -74,3 +74,16 @@
 - The stoichiometric strand density, the Espuche, Lesser and Mayr numbers, and the chain-rule arithmetic are verified.
 - Claims 4 and 5: PASS WITH CAVEATS.
 - Re-review covers only the R10-1 numbers and the R10-2 wording.
+
+## Re-review (15:30Z): `559adba`, file 21 §4b v3.1
+- **R10-1 met.** The code now has q = 1 − X. The numbers match the reviewer's: Vallo ν = 2864 and 2316 at r = 1.2 and 1.4; amine-excess β_L = 0.30 at p = 1 and 0.19 at p = 0.95.
+- **R10-2 met.**
+  - Espuche's values are K_Ic,init. M0 and M10 show stick-slip (K_Ia = 0.46); M30–M70 grow stably.
+  - The text has been rewritten. Reading B (a_Γ0 ≈ −0.8) is now the direct reading. Reading C has been added. The coupling is stated, giving a_δc ≈ −1.0 for B+C (checked: −0.8 − 0.22). Reading A and the a_σ̂ inversion are now conditional on a plateau value.
+  - The conflict between Espuche's text and Table 2 is flagged correctly.
+  - A note for future work: because M30–M70 grow stably, Espuche's references 18 and 19 may hold R-curve or plateau data, which is the discriminator in §5.4.
+- **R10-3 and R10-4 met:** β_Y is in two rows, the σ = 2τ convention is stated, and the text says "not entropic hardening".
+- **Status: PASS WITH CAVEATS.**
+  - The exponents may be cited as labelled: β_Y as [L+D] in two classes; a_Γ0 ≈ −0.8 as [D, H] conditional on initiation ≈ Γ0.
+  - a_σ̂ stays unsourced.
+  - The difference between the two Vallo branches stays open.
