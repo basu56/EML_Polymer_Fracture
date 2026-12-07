@@ -105,3 +105,22 @@ The model gives about 2.77 at 1 R0 and 2.87 at 2 R0, against T&H's 1.9 and 2.25.
 - **Verified:** the N = 0 and N = 0.1 implementations for σ̂/σ_Y ≤ 3.0 (N = 0.1) and ≤ 2.6 (N = 0). They match T&H within reading error there, close the energy ledger to 2–3%, and are independent of mesh and path control to about 1–8%.
 - **Cleared:** an exploratory architecture sweep within N = 0.1 and σ̂/σ_Y ≤ 3.0, with R2-1 to R2-3 applied.
 - **Not cleared:** use at σ̂/σ_Y > 3.0, until R2-4 is done. The disagreement in §5 goes to Kutai.
+
+## Addendum (2026-12-07 08:30 UTC): R2-4, finite-strain test (`9ac4c50`)
+
+- **Implementation, code review.** Re-derived against Simo (1988) / Simo & Hughes Box 9.1:
+  - isochoric trial b̄e = f̄ b̄e_n f̄ᵀ;
+  - s = μ dev b̄e and μ̄ = μ tr b̄e/3;
+  - radial return in Kirchhoff stress (T&H also use Kirchhoff in their Mises stress);
+  - τ = J p I + s, with p = κ/2 (J − 1/J);
+  - residual from P = τ F⁻ᵀ;
+  - the true-stress traction scaled by the face stretch (1 + u_x,x).
+
+  Correct.
+- **Spot checks (reviewer runs).**
+  - Elastic bulk with `--finite`: K_init = 1.004 K0, and (J + φ)/Γ0 = 1.000 on the 0.5–1 R0 ring.
+  - σ̂/σ_Y = 2.0, N = 0: 1.031 against 1.029 for small strain.
+- **R2-4 test (reviewer rerun).** σ̂/σ_Y = 3.5, N = 0.1, h = Δ0, R = 1000 R0. K/K0 at 1 R0 is 3.10–3.13 with finite strain, 3.09–3.13 adding true-stress traction, and 2.76 for small strain. This reproduces the developer's result.
+- **Conclusion [V].** Interpretation A is **refuted**: finite strain moves K further from T&H Fig. 3, not toward it. Interpretation B (T&H's coarse linear crossed-triangle elements under-resolve early growth) is the remaining candidate and is untested.
+- **Caveat.** The finite-strain code has only been spot-checked. A homogeneous uniaxial test against T&H Eq. (1.6), true stress against log strain, and a large-rotation test are required before finite-strain results are used for anything other than this comparison.
+- **Status unchanged.** PASS WITH CAVEATS. σ̂/σ_Y > 3.0 stays unverified against T&H.
