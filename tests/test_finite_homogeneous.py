@@ -162,5 +162,19 @@ for (S, p) in res_a:
         worst_v = max(worst_v, abs(mises(S) - sf) / sf)
 print(f"(5) viscoplastic: max |sigma_e - sigma_f(p)(dp/Lambda dt)^m|/. = {worst_v:.2e}")
 ok &= worst_v < 1e-6
+# ---- (6) Ree-Eyring flow with softening: sigma_e = sc asinh[(dp/(Lambda dt)) sinh(sigma_f(p)/sc)] at every step
+sc = 0.04
+for Lam in (0.01, 1e-4):
+    res_e = run([Fstretch(l) for l in lams], extra=dict(N=0.0, soft=d_s, p_soft=p_s, vp_m=sc, vp_law="eyring",
+                                                       vp_sc=sc, vp_Lambda=Lam))
+    worst_e, p_prev = 0.0, 0.0
+    for (S, p) in res_e:
+        dpv = p - p_prev; p_prev = p
+        if dpv > 1e-5:
+            sf = sY * (1 - d_s * (1 - np.exp(-p / p_s)))
+            se = sc * np.arcsinh(dpv / Lam * np.sinh(sf / sc))
+            worst_e = max(worst_e, abs(mises(S) - se) / se)
+    print(f"(6) Eyring Lambda={Lam}: max relative error {worst_e:.2e}; final sigma_e = {mises(res_e[-1][0]):.3f}")
+    ok &= worst_e < 1e-6
 print("ALL PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
