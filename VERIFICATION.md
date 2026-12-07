@@ -394,3 +394,21 @@ T&H's 1.5–1.6 at 2.75 (N = 0) came from coarse CST elements; their finer mesh 
     So about 90% of the plastic work is done at p ≤ 0.01, and the work-weighted plastic strain is about 0.004 on both meshes (converged). p_max is not.
   - Ledger cross-check: W_p (half model) = 114 at Δa = 5.76 R0, against (A − 1)Γ0·Δa/2 ≈ 108 plus the initial loading. They agree to within about 10%. The stress-work minus ψ ledger is not usable at finite strain at this level: far-field energy is 1.8e4, with an O(0.1%) form mismatch.
   - Reading [D, rough]: at ⟨p⟩_W ≈ 0.004 the 8-chain back stress is of order C_R(λ̄² − 1) ≈ 2C_R p ≈ 0.25% of σ_Y for C_R = 0.3. That is below the reviewer's ≈ 1% dissipation-weighted shift inferred from the −2 to −3% effect at g ≈ 3. So the network effect must come from the ~10% of work done at p > 0.01 near the tip, or from a non-local route (stress redistribution). This is not resolved here [H].
+- Review acceptance and the rules that follow from it (review 28, Check 5l):
+  - Use the trapezoid rule with mode == arc and da > 0.
+  - **M13 labelling.** The A(s) curve uses the last 1 R0 of each run; paired differences (network, mesh) use the common window 5.3–6.3 R0. Each quoted number must say which one it is.
+  - The plastic-work ledger gap is about 5%: 114 against 108 plus the initial loading. Report it whenever the ledger is quoted.
+  - **No h/2 network difference exists at N = 0.1.** NETF_n4_C0.3_h2 did not run past 0.13 R0, so no text may claim one.
+- **Near-tip opening stress, with and without the network** (`analysis/tip_opening_stress.py`; reviewer's discriminator) [M, exploratory, h only].
+  - σ_yy is sampled just above the ligament at a distance d ahead of x_tip = Δa. Saved frames have nearly equal Δa but not equal K, so σ_yy is compared as σ_yy/K.
+  - At d ≤ 0.3 R0 the probe is inside the cohesive zone, where traction is capped at σ̂ and cell-wise interpolation adds noise. No conclusion is drawn there.
+  - σ_yy/K at d = 1 R0:
+
+    | case | frames | σ_yy/K |
+    |---|---|---|
+    | no network | Δa = 4.75, 5.76 | 1.541, 1.534 |
+    | n4/C0.3 | Δa = 4.94, 6.08, 7.09 | 1.626, 1.572, 1.624 |
+
+    The network case is 2.5–6% higher.
+  - At d = 2 R0 the network case is 0–3% higher (0.99, 0.98 against 1.01, 0.99, 1.00).
+  - Reading [H]: at a given K, the network raises the stress carried just outside the cohesive zone, so σ̂ is reached at a lower K. That fits the −2.4% in A. One mesh only, with frames not matched in K.
