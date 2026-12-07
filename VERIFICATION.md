@@ -300,3 +300,10 @@ E/σ_Y = 40 with --finite stalls after initiation (arc step does not converge); 
   steady-state limit (T&H ≈ 2.97), so K grows without bound; the network's re-hardening bounds it, and the stiffer
   short-strand network bounds it lower. This is the softening/re-hardening route the review named.
 - Scope: every result in Check 5 is at E/σ_Y = 333 (E/σ_Y = 40 with --finite still stalls; open).
+
+### 5g. Controls R6-3 and h/2 at s = 3.0 (closed by review 0e9a3ea)
+h/2 at 3.0 to 7 R0: Γss 1.836 vs 1.907 (K −2.3 to −2.5% beyond 3 R0). R6-4: network effects are quoted only as
+same-mesh differences (n4/C0.3 −4% equals the mesh change); refinement lowers Γss here while T&H report the opposite.
+n25/C0.3 fixed mesh: 1.839 (n4/C0.3 1.834). Controls: Prandtl s_eff 3.056 unbounded (stops 0.19 R0); softening at
+2.5 steady K_tail 1.20; n4/C0.3 + softening at h/2 differs from h by up to 35% at 0.1 R0 → bounded softening levels
+withdrawn. Next: overstress regularization, pass = n4 at h and h/2 within 3% to ≥ 1 R0.
