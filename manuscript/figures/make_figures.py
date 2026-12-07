@@ -212,22 +212,65 @@ def fig0():
     # (a) cross-linked network (top) and entangled chains (bottom)
     box(1, 26, 22, 21.5); box(1, 2.5, 22, 21.5)
     ax.text(12, 45.2, r"cross-linked", ha="center", fontsize=7.5)
-    nodes = np.array([[4.5 + 4.4 * i + rng.uniform(-0.9, 0.9), 30.6 + 4.4 * j + rng.uniform(-0.9, 0.9)]
-                      for j in range(3) for i in range(4)])
-    for a_ in range(len(nodes)):
-        for b_ in range(a_ + 1, len(nodes)):
-            if np.hypot(*(nodes[a_] - nodes[b_])) < 6.0:
-                c = wavy(nodes[a_], nodes[b_], amp=0.7); ax.plot(c[:, 0], c[:, 1], color="0.2", lw=0.8)
-    ax.plot(nodes[:, 0], nodes[:, 1], "o", ms=3.2, color=BLUE, zorder=5)
+    # cross-linked: long, smooth chains spanning the box; junctions (blue) where chains are tied together
+    def spl(pts, n=200):
+        pts = np.asarray(pts, float); t = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        sp = make_interp_spline(t, pts, k=3); return sp(np.linspace(0, t[-1], n))
+
+    def crossings(P, Q):
+        out = []
+        for a1, a2 in zip(P[:-1], P[1:]):
+            d1 = a2 - a1
+            for b1, b2 in zip(Q[:-1], Q[1:]):
+                d2 = b2 - b1; den = d1[0] * d2[1] - d1[1] * d2[0]
+                if abs(den) < 1e-12:
+                    continue
+                w = b1 - a1; t_ = (w[0] * d2[1] - w[1] * d2[0]) / den; u_ = (w[0] * d1[1] - w[1] * d1[0]) / den
+                if 0 <= t_ <= 1 and 0 <= u_ <= 1:
+                    out.append(a1 + t_ * d1)
+        return out
+    rx = np.random.default_rng(5)
+    X0, X1, Y0, Y1 = 2.6, 21.4, 28.8, 43.6
+    chains = []
+    for k in range(4):                                   # mostly horizontal chains
+        y = Y0 + (k + 0.5) * (Y1 - Y0) / 4
+        xs = np.linspace(X0, X1, 5); ys = y + rx.uniform(-1.6, 1.6, 5)
+        chains.append(spl(np.column_stack([xs, np.clip(ys, Y0, Y1)])))
+    for k in range(4):                                   # mostly vertical chains
+        x = X0 + (k + 0.5) * (X1 - X0) / 4
+        ys = np.linspace(Y0, Y1, 4); xs = x + rx.uniform(-2.0, 2.0, 4)
+        chains.append(spl(np.column_stack([np.clip(xs, X0, X1), ys])))
+    for c_ in chains:
+        ax.plot(c_[:, 0], c_[:, 1], color="0.1", lw=0.9, solid_capstyle="round")
+    J = []
+    for a_ in range(4):
+        for b_ in range(4, 8):
+            J += crossings(chains[a_], chains[b_])
+    J = np.array(J)
+    keep = rx.uniform(size=len(J)) < 0.8
+    ax.plot(J[keep, 0], J[keep, 1], "o", ms=3.6, color=BLUE, mec="white", mew=0.4, zorder=5)
     ax.text(12, 27.0, r"covalent junctions (dots)", ha="center", fontsize=6.5, color=BLUE)
     ax.text(12, 21.7, r"entangled, not cross-linked", ha="center", fontsize=7.5)
-    # long, coiled, interpenetrating chains (worm-like random walks); drawn over/under, no junctions
-    rc = np.random.default_rng(8)
-    shades = ["0.12", "0.32", "0.52", "0.22", "0.42", "0.62", "0.28"]
-    for k in range(7):
-        p = _wlc(rc, 330, (3.5 + 2.8 * k + rc.uniform(-1, 1), rc.uniform(8, 17)), rc.uniform(0, 2 * np.pi), sig=0.33,
-                 step=0.2, box=(2.4, 21.6, 5.6, 19.8))
-        _draw_chain(ax, p, shades[k], lw=1.0, halo=2.4, rng=rc, piece=14)
+    # entangled: the same smooth chains, but long and coiled, weaving over and under; no junctions
+    re_ = np.random.default_rng(14)
+    EX0, EX1, EY0, EY1 = 2.6, 21.4, 5.4, 19.9
+    # each chain: a gently curving backbone across the box with coils (loops) along it, like the strands above
+    paths = [((EX0 - 1, EY0 + 2.8), (EX1 + 1, EY0 + 4.6)), ((EX0 - 1, EY0 + 9.0), (EX1 + 1, EY0 + 7.4)),
+             ((EX0 - 1, EY1 - 2.0), (EX1 + 1, EY1 - 3.2)),
+             ((EX0 + 4.5, EY0 - 1), (EX0 + 6.5, EY1 + 1)), ((EX1 - 4.5, EY1 + 1), (EX1 - 6.0, EY0 - 1))]
+    for k, (A, B) in enumerate(paths):
+        A, B = np.array(A), np.array(B); L = np.hypot(*(B - A)); tdir = (B - A) / L; nrm = np.array([-tdir[1], tdir[0]])
+        t = np.linspace(0, 1, 900); nloop = int(L / 3.4); r = 1.05 + 0.2 * re_.uniform(size=1)
+        ph = re_.uniform(0, 2 * np.pi); w = 2 * np.pi * nloop
+        bend = 0.9 * np.sin(np.pi * t * re_.uniform(1, 2) + re_.uniform(0, 3))
+        along = t * L + r * np.cos(w * t + ph)
+        across = r * np.sin(w * t + ph) + bend
+        c_ = A + along[:, None] * tdir + across[:, None] * nrm
+        inside = (c_[:, 0] > EX0) & (c_[:, 0] < EX1) & (c_[:, 1] > EY0) & (c_[:, 1] < EY1)
+        cuts = np.flatnonzero(np.diff(inside.astype(int))) + 1
+        for run in np.split(np.arange(len(c_)), cuts):
+            if inside[run[0]] and len(run) > 25:
+                _draw_chain(ax, c_[run], "0.1", lw=0.85, halo=2.4, rng=re_, piece=40)
     ax.text(12, 3.2, r"long chains, no junctions", ha="center", fontsize=6.5, color="0.35")
     arrow(23.5, 36.7, 26.0, 36.7); arrow(23.5, 13.2, 26.0, 13.2)
 
