@@ -248,3 +248,34 @@ stress τ = J p I + μ dev b̄e, P2–P1 with p = κ(J − 1/J)/2), same power-l
 At 3.0: small 1.58 / 1.52 / 1.46 at 1 / 2 / 3 R0; finite 1.60 / 1.55 / 1.48. Reading [verification result]: finite strain
 raises K and moves the model further from Fig. 3 above 3.0. The finite-strain hypothesis for the gap is refuted.
 The reviewer's alternative (T&H's coarse CST crossed-triangle elements under-resolve early growth) is untested.
+
+## Check 5 — 8-chain network, homogeneous finite-strain tests, mesh defect, amplification curve (2026-12-07)
+
+### 5a. Homogeneous tests (R2-4 requirement) — `tests/test_finite_homogeneous.py`, all pass
+(1) plane-strain isochoric stretch to log strain 0.54: Mises Cauchy stress vs T&H Eq. 1.6 flow stress, error 3e-13;
+kinematics p = ε_e − σ_e/3μ, 3e-5. (2) 90° rigid rotation at λ = 1.3: stress rotates objectively, 7e-13.
+(3) 8-chain network stress vs analytic Arruda–Boyce (Padé), 5e-13.
+
+### 5b. Mesh defect found and fixed [verification]
+Runs with h = 0.127 and 0.139 R0 (R = 1000 R0) stored 77% of the elastic energy in two far-field cells at the
+crack-face/outer-arc corner (−R, 0): W_ext at K = 0.05 K0 was 210 vs the analytic half-model K-field value 22.56, and
+U_el ≠ W_st. Meshes with h = 0.109 and 0.153 were unaffected (22.53). Fix (af3ece0): mesh size capped at R/60 + 0.5 d
+along the outer arc and its corners. Fixed mesh: 22.534 (0.1% from analytic), U_el = W_st. Effect on results: K too
+high by 0.6–1.4% at all crack lengths (Γ by 1.3–2.8%), the same in every affected run (FS_s3.0 vs MESHFIX_h0.127:
+−0.28 / −1.40 / −1.11 / −0.64 / −0.81 / −0.69% in successive 1 R0 windows). The ledger closure W_ext = W_st + Coh was
+unaffected (both sides contain the spurious energy); the U_el / D_p split of affected runs is invalid.
+Affected and superseded: FS_s3.0, NET_* (2×2), FS_s2.75 (h 0.139). Not affected: FS_s2.5, FS_s3.5, C1/C2 small-strain
+runs (energy checked at the first step).
+
+### 5c. Network map (σ̂/σ_Y = 3.0, N = 0.1, finite, E/σ_Y = 333, h = 0.127, defect mesh) [model result]
+Γss/Γ0 (last 1 R0, drift ≤ 0.016 K0/R0 at 7.2 R0): none 1.907; n25/C0.1 1.880; n25/C0.3 1.858; n4/C0.1 1.881;
+n4/C0.3 1.844. Peak / overshoot: 1.63/1.18, 1.62/1.18, 1.59/1.17, 1.63/1.19, 1.58/1.17. Ledger closes to < 1e-5.
+Differences are common-mode with respect to the mesh defect; fixed-mesh rerun of n4/C0.3 pending.
+Fixed-mesh no-network: 1.899 at 6.33 R0 (run ended by a container restart, drift −0.02 K0/R0).
+
+### 5d. Amplification curve A(s) = Γss/Γ0 (N = 0.1, finite, h = Δ0) [model result]
+s = 2.5: 1.206 (h = 0.153, steady: tail change 0.000 K0 over the last 2 R0, peak 1.146). s = 3.0: 1.899 (fixed mesh).
+s = 2.25, 2.75 and the h/2 check at 3.0 (h = 0.0635) running.
+
+### 5e. Open
+E/σ_Y = 40 with --finite stalls after initiation (arc step does not converge); small strain runs. Unresolved.
