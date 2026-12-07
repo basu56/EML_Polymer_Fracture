@@ -499,6 +499,51 @@ def run(params: dict, outdir: Path):
     stride = params["stride"]
     dKbox = [0.01 * K0]
 
+
+    unload_log = []
+
+    def unload_probe(tag):
+        """Elastic-plastic unloading K -> 0 from the current state (review C2): the energy left in the body at K = 0
+        is the locked (residual) elastic energy plus stored cohesive energy. The state is restored afterwards, so
+        growth continues unchanged. Records totals of the half model at the start and at K = 0."""
+        funcs = [u, ep_n, p_n, W_n, sig_n, epsn, lam_max, p_out]
+        snap = [f.x.array.copy() for f in funcs]
+        snap_state, snap_ustate = dict(state), u_state.copy()
+        snap_led = dict(Wext=led["Wext"], f_prev=led["f_prev"].copy(), u_prev=led["u_prev"].copy())
+        n_rows = len(rows)
+        def tot():
+            return {k: fem.assemble_scalar(f) for k, f in E_forms.items()} | dict(Wext=led["Wext"])
+        start = dict(K_over_K0=state["K"] / K0, da_over_R0=tip_positions()[0] / R0, **tot())
+        state["du"], state["dK"] = None, None
+        K_s = state["K"]
+        ok_all = True
+        dKu = 0.02 * K_s
+        while state["K"] > 1e-9:
+            Kt = max(state["K"] - dKu, 0.0)
+            ok, its = trial(Kt)
+            if not ok:
+                u.x.array[:] = u_state
+                dKu *= 0.5
+                if dKu < 1e-5 * K_s:
+                    ok_all = False
+                    print(f"    unload stalled at K/K0={state['K']/K0:.4f}", flush=True)
+                    break
+                continue
+            accept(Kt, its, "unload")
+            if its <= 4:
+                dKu = min(2 * dKu, 0.1 * K_s)
+        end = dict(K_over_K0=state["K"] / K0, ok=ok_all, **tot())
+        unload_log.append(dict(tag=tag, start=start, end=end))
+        print(f"[unload {tag}] da/R0={start['da_over_R0']:.3f} K/K0 {start['K_over_K0']:.3f}->{end['K_over_K0']:.3f} "
+              f"U_el,res={end['Uel']:.4f} Dp {start['Wst']-start['Uel']:.4f}->{end['Wst']-end['Uel']:.4f} "
+              f"Coh {start['Coh']:.4f}->{end['Coh']:.4f} ok={ok_all}", flush=True)
+        (outdir / "unload.json").write_text(json.dumps(unload_log, indent=1))
+        for f, a_ in zip(funcs, snap):
+            f.x.array[:] = a_
+        state.clear(); state.update(snap_state); u_state[:] = snap_ustate
+        led.update(snap_led)
+        del rows[n_rows:]
+
     def run_arc():
         """Phase B by arc-length-type control (review R5). The controlled quantity is the opening 'area'
         A = sum of u_y over the unseparated ligament nodes within Lw = arc_window*R0 ahead of the tip.
@@ -589,6 +634,10 @@ def run(params: dict, outdir: Path):
             prev = (dA, du_.copy(), K_new - state["K"])
             a_tip = accept(K_new, its, "arc")
             nstep += 1
+            ul = params["unload_at"]
+            if ul and len(unload_log) < len(ul) and a_tip / R0 >= ul[len(unload_log)]:
+                unload_probe(f"da{ul[len(unload_log)]}")
+                prev = None
             if not initiated and lam_max.x.array[lig_order[0]] >= 0.99:
                 initiated = True
                 Jrings("init"); write_fields("init")
@@ -817,7 +866,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", unload_at=[], arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
