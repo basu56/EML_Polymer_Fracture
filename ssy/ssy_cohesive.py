@@ -98,7 +98,21 @@ def run(params: dict, outdir: Path):
     Ep = E / (1 - nu**2)
     K0 = math.sqrt(Ep * Gam0)
     R0 = Ep * Gam0 / (3 * math.pi * sY**2)  # (1/3pi) E Gamma0 / ((1-nu^2) sigma_Y^2)
-    dc = 2 * Gam0 / (shat * (1 - l1 + l2))  # Gamma0 = 1/2 shat dc (1 - l1 + l2)
+    eps_s = params.get("smooth_eps", 0.0)
+    # Traction shape s(lam) in [0,1]; with eps_s > 0 the corners at lam1 and lam2 are rounded by a smooth min
+    # of width ~eps_s (C-infinity), so Newton does not cycle between active branches (stall diagnosis, R5).
+    # dc is rescaled so that Gamma0 = 1/2 shat dc * 2*int_0^1 s dlam stays exactly 1.
+    def shape_np(x):
+        a, b, c = x / l1, np.ones_like(x), (1 - x) / (1 - l2)
+        if eps_s > 0:
+            sm = lambda p, q: 0.5 * (p + q - np.sqrt((p - q) ** 2 + eps_s ** 2))
+            v = sm(sm(a, b), c)
+        else:
+            v = np.minimum(np.minimum(a, b), c)
+        return np.where(x < 1.0, np.maximum(v, 0.0), 0.0)
+    xs_ = np.linspace(0, 1, 200001)
+    area = float(np.sum(0.5 * (shape_np(xs_[1:]) + shape_np(xs_[:-1])) * np.diff(xs_)))  # = (1 - l1 + l2)/2 exact
+    dc = Gam0 / (shat * area)  # Gamma0 = shat dc int_0^1 s dlam
 
     R = params["R_over_R0"] * R0
     Lg = params["Lg_over_R0"] * R0
@@ -157,8 +171,30 @@ def run(params: dict, outdir: Path):
         dp = 0 * q_tr
     else:
         sY_c = fem.Constant(msh, default_scalar_type(1e6))  # first step elastic, then sigma_Y
-        f_tr = q_tr - (sY_c + Hh * p_n)
-        dp = ufl.max_value(f_tr, 0) / (3 * mu + Hh)
+        Nh = params.get("N", 0.0)
+        if Nh > 0:
+            # Power-law hardening as in Tvergaard & Hutchinson (1992), uniaxial:
+            #   eps = sigma/E (sigma <= sigma_Y),  eps = (sigma_Y/E)(sigma/sigma_Y)^(1/N) (sigma > sigma_Y),
+            # so the equivalent plastic strain at flow stress s is p(s) = (sY/E)[(s/sY)^(1/N) - s/sY].
+            # Radial return: find s with q_tr - s = 3 mu (p(s) - p_n). In w = (s/sY)^(1/N) the residual
+            # h(w) = (sY/E)(w - w^N) - p_n - (q_tr - sY w^N)/(3 mu) is increasing and convex for nu < 1/2,
+            # so Newton from w0 = (q_tr/sY)^(1/N) converges monotonically. 12 unrolled steps, each written
+            # without cancellation of the linear term; tests/test_powerlaw_return.py checks it vs brentq
+            # (max relative error 5e-13 for N = 0.05-0.2, q/s_n up to 30).
+            def p_of(sv):
+                return (sY_c / E) * ((sv / sY_c) ** (1.0 / Nh) - sv / sY_c)
+            qy = ufl.max_value(q_tr, sY_c)
+            yielding = ufl.gt(p_of(qy) - p_n, 0.0)
+            w = (qy / sY_c) ** (1.0 / Nh)
+            for _ in range(12):
+                wN = w ** Nh
+                dh = (sY_c / E) * (1 - Nh * wN / w) + sY_c * Nh * (wN / w) / (3 * mu)
+                w = ((sY_c / E) * (1 - Nh) * wN + p_n + (q_tr - sY_c * (1 - Nh) * wN) / (3 * mu)) / dh
+            sv = sY_c * w ** Nh
+            dp = ufl.conditional(yielding, (q_tr - sv) / (3 * mu), 0.0)
+        else:
+            f_tr = q_tr - (sY_c + Hh * p_n)
+            dp = ufl.max_value(f_tr, 0) / (3 * mu + Hh)
     nflow = 1.5 * s_tr / q_tr
     sig = sig_tr - 2 * mu * dp * nflow
 
@@ -169,6 +205,10 @@ def run(params: dict, outdir: Path):
     lam_e = ufl.max_value(lam, lam_max)
 
     def T_env(x):
+        if eps_s > 0:
+            sm = lambda p, q: 0.5 * (p + q - ufl.sqrt((p - q) ** 2 + eps_s ** 2))
+            v = sm(sm(x / l1, 1.0), (1 - x) / (1 - l2))
+            return ufl.conditional(ufl.lt(x, 1.0), shat * ufl.max_value(v, 0.0), 0.0)
         return ufl.conditional(
             ufl.lt(x, l1), shat * x / l1,
             ufl.conditional(ufl.lt(x, l2), shat,
@@ -233,11 +273,10 @@ def run(params: dict, outdir: Path):
     xx = ufl.SpatialCoordinate(msh)
     # J_half(r1) = int_ring P.grad q dA + int_{r1<x<r2} q T u_y,1 dx  (sign checked on the elastic K field)
     J_form = fem.form(ufl.inner(P, ufl.grad(qf)) * dx + ufl.conditional(ufl.gt(xx[0], r1c), 1.0, 0.0) * T * ufl.grad(uu)[1, 0] * qf * ds(LIG))
-    def phi(lm):  # cohesive potential per unit area (full opening), Gamma0 = phi(1)
+    _cum = np.concatenate([[0.0], np.cumsum(0.5 * (shape_np(xs_[1:]) + shape_np(xs_[:-1])) * np.diff(xs_))])
+    def phi(lm):  # cohesive potential per unit area (full opening), Gamma0 = phi(1); numerical, exact for eps_s = 0
         lm = min(max(lm, 0.0), 1.0)
-        if lm < l1: return 0.5 * shat * dc * lm**2 / l1
-        if lm < l2: return 0.5 * shat * dc * l1 + shat * dc * (lm - l1)
-        return 0.5 * shat * dc * l1 + shat * dc * (l2 - l1) + shat * dc * ((lm - l2) - 0.5 * (lm - l2)**2 / (1 - l2))
+        return shat * dc * float(np.interp(lm, xs_, _cum))
     def Jrings(tag):
         out = []
         for (r1, r2) in params["rings"]:
@@ -343,6 +382,7 @@ def run(params: dict, outdir: Path):
     t0 = time.time()
     rows = []
     unconv = []
+    nwarm = [0]
     state = dict(K=0.0, du=None, dK=None)
     lig_order = on_lig[np.argsort(xV1[on_lig, 0])]
     lig_x = xV1[lig_order, 0]
@@ -444,21 +484,39 @@ def run(params: dict, outdir: Path):
         bc_pt = fem.dirichletbc(u_pt, dofs_pt, WU.sub(1))
         prob2 = NonlinearProblem(F, u, bcs=[bc, bc_pt], petsc_options_prefix=f"ssyB{j}_", petsc_options=opts)
 
-        def resid(K_try):
-            K_s = state["K"]
-            if state["du"] is None or state["dK"] == 0:
-                u.x.array[:] = u_state + (K_try - K_s) * u_unit.x.array
-            else:
-                u.x.array[:] = u_state + (K_try - K_s) / state["dK"] * state["du"]
+        def _solve_from(u0, K_try):
+            u.x.array[:] = u0
             u_bc.x.array[:] = K_try * u_unitV.x.array
             u_pt.x.array[:] = 0.5 * dc * lam_box[0]
             u.x.array[gdof] = 0.5 * dc * lam_box[0]
             try:
                 prob2.solve()
-                ok = prob2.solver.getConvergedReason() > 0
-                its = prob2.solver.getIterationNumber()
-            except Exception:
-                ok, its = False, 99
+                rs, it = prob2.solver.getConvergedReason(), prob2.solver.getIterationNumber()
+                if rs <= 0 and params.get("diag_stall"):
+                    print(f"      newton fail K/K0={K_try/K0:.6f} reason={rs} its={it}", flush=True)
+                return rs > 0, it
+            except Exception as e:
+                if params.get("diag_stall"):
+                    print(f"      newton EXC K/K0={K_try/K0:.6f}: {e!r}"[:300], flush=True)
+                return False, 99
+
+        def resid(K_try, warm=None):
+            """Equilibrium at K_try with the controlled node held; return (reaction r, its) or (None, its).
+            Predictor 1: secant extrapolation from the last accepted state. If Newton fails and a converged
+            bracket state warm = (K_w, u_w) exists, predictor 2 warm-starts from it (+ K-field increment).
+            A Newton failure therefore means "no solution reached from either start", not "K too large"
+            because of a poor predictor (stall diagnosis, review R5)."""
+            K_s = state["K"]
+            if state["du"] is None or state["dK"] == 0:
+                u0 = u_state + (K_try - K_s) * u_unit.x.array
+            else:
+                u0 = u_state + (K_try - K_s) / state["dK"] * state["du"]
+            ok, its = _solve_from(u0, K_try)
+            if not ok and warm is not None:
+                K_w, u_w = warm
+                ok, its = _solve_from(u_w + (K_try - K_w) * u_unit.x.array, K_try)
+                if ok:
+                    nwarm[0] += 1
             if not ok:
                 if params.get("debug"):
                     print(f"    resid K/K0={K_try/K0:.5f} FAILED", flush=True)
@@ -488,7 +546,7 @@ def run(params: dict, outdir: Path):
                 K_a, r_a = None, None
                 Kt = K_b - dKg
                 for _ in range(40):
-                    r, its = resid(Kt)
+                    r, its = resid(Kt, warm=(K_b, u_b))
                     if r is not None and r > 0:
                         K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
                         break
@@ -498,7 +556,7 @@ def run(params: dict, outdir: Path):
             else:
                 Kt = K_a + dKg
                 for _ in range(40):
-                    r, its = resid(Kt)
+                    r, its = resid(Kt, warm=(K_a, u_a))
                     if r is None or r < 0:
                         K_b, r_b = Kt, r
                         if r is not None:
@@ -518,7 +576,7 @@ def run(params: dict, outdir: Path):
                     Kt = K_a - r_a * (K_b - K_a) / (r_b - r_a)
                     lo, hi = min(K_a, K_b), max(K_a, K_b)
                     Kt = min(max(Kt, lo + 0.05 * (hi - lo)), hi - 0.05 * (hi - lo))
-                r, its = resid(Kt)
+                r, its = resid(Kt, warm=(K_a, u_a))
                 if r is not None and r > 0:
                     K_a, r_a, u_a, its_a = Kt, r, u.x.array.copy(), its
                     if side == 1 and r_b is not None:
@@ -542,6 +600,28 @@ def run(params: dict, outdir: Path):
                                    r_b=(None if not np.isfinite(r_b) else r_b)))
                 print(f"    UNCONVERGED root at lam={lam_t:.3f}: K/K0 in [{K_a/K0:.5f},{K_b/K0:.5f}] "
                       f"r_a={r_a:.3e} r_b={r_b:.3e}; rejected", flush=True)
+                if params.get("diag_stall"):
+                    # Stall diagnosis: ligament state at the last converged bracket end, and Newton
+                    # behaviour for tiny K increments from it (fold => no solution for any dK > 0;
+                    # loading/unloading kink => residual cycles without a fold).
+                    lam_now = 2 * u_a[map1][lig_order] / dc
+                    np.savetxt(outdir / f"stall_{len(unconv):02d}_ligament.csv",
+                               np.column_stack([lig_x / R0, lam_now, lam_max.x.array[lig_order]]), delimiter=",",
+                               header="x_over_R0,lambda,lambda_max_accepted", comments="")
+                    snes = prob2.solver
+                    snes.setTolerances(max_it=100)
+                    snes.setConvergenceHistory(length=200, reset=True)
+                    diag = []
+                    for frac in (-1e-4, 1e-6, 1e-5, 1e-4):
+                        ok, its = _solve_from(u_a + frac * K0 * u_unit.x.array, K_a + frac * K0)
+                        hist = snes.getConvergenceHistory()[0]
+                        diag.append(dict(dK_over_K0=frac, ok=bool(ok), its=int(its),
+                                         reason=int(snes.getConvergedReason()),
+                                         res_hist=[float(x) for x in hist[:its + 1]]))
+                        print(f"    diag dK/K0={frac:+.0e}: ok={ok} its={its} reason={snes.getConvergedReason()} "
+                              f"last res={[f'{x:.2e}' for x in hist[max(0, its-4):its+1]]}", flush=True)
+                    snes.setTolerances(max_it=params.get("maxit", 25))
+                    (outdir / f"stall_{len(unconv):02d}_newton.json").write_text(json.dumps(diag, indent=1))
                 return False
             u.x.array[:] = u_a if Kst == K_a else u_b
             dKbox[0] = max(abs(Kst - state["K"]), 2e-3 * K0)
@@ -578,7 +658,7 @@ def run(params: dict, outdir: Path):
             _write(rows, outdir)
     _write(rows, outdir)
     (outdir / "J.json").write_text(json.dumps(Jlog, indent=1))
-    (outdir / "unconverged.json").write_text(json.dumps(unconv, indent=1))
+    (outdir / "unconverged.json").write_text(json.dumps(dict(rejected=unconv, warm_restarts=nwarm[0]), indent=1))
     if not frames or frames[-1]["tag"] != "final":
         write_fields("final")
     xdmf.close(); vtk.close()
@@ -595,9 +675,9 @@ def _write(rows, outdir):
         w.writerows(rows)
 
 
-DEFAULTS = dict(debug=False, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
+DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, out_every=5, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
