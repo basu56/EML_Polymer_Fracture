@@ -229,7 +229,7 @@ def fig3():
     for (s, f), col in zip(AMP, SHADES):
         x, y = rcurve(V / f)
         a.plot(x, y, color=col, lw=1.5 if s < 3 else 1.9)
-        k = kss(x, y, *WIN)
+        k = tail(x, y)
         a.text(7.45, tail(x, y) + (0.03 if s == 3.0 else 0), rf"${s:.2f}$".replace("3.00", "3.0").replace("2.50", "2.5"),
                color=col, fontsize=7.5, va="center")
         S.append(s); A.append(k ** 2)
@@ -247,9 +247,6 @@ def fig3():
     S, A = np.array(S), np.array(A)
     b.plot(S, A, color=PURPLE, lw=2.2, zorder=2)
     b.plot(S, A, "o", color=PURPLE, ms=4, zorder=3)
-    x, y = rcurve(V / "rev6/FSF_s3.0_h2.csv")
-    b.plot([3.0], [kss(x, y, *WIN) ** 2], "o", ms=4, mfc="white", mec=PURPLE, mew=0.8, zorder=3)
-    b.text(2.975, 1.83, r"$h/2$", color=PURPLE, fontsize=7, ha="right", va="center")
     for i in range(3):
         g = np.log(A[i + 1] / A[i]) / np.log(S[i + 1] / S[i])
         b.text(0.5 * (S[i] + S[i + 1]) + (0.02 if i < 2 else -0.07), np.sqrt(A[i] * A[i + 1]) - 0.08, rf"$g={g:.1f}$",
