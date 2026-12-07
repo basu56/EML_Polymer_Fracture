@@ -57,3 +57,27 @@
 - **Test 2: PASS WITH CAVEATS** (from 0.6 R0 on).
 - **Finite-strain N = 0 at 2.75: FAIL.** The quantitative softening results at 2.75 are withdrawn.
 - **The finite-strain N = 0.1 results at s ≤ 3.0 (A(s)) are not affected.** They were mesh-checked separately (R6-4: about 4%).
+
+## Addendum (15:05Z): R9 diagnostics (VERIFICATION §5k, rev7). Reviewer read §5k but did not re-run.
+- **(a) Small strain N = 0 at 2.75 is also mesh-dependent**: 1.84 at h against 2.27 at h/2, at 0.1 R0. So the fault is not specific to finite strain. It is consistent with rev1, which cleared N = 0 only for s ≤ 2.6.
+- **(b)** The finite-strain runs were already on nominal traction. Finite strain adds a runaway beyond 0.2 R0, and the arc-length step stalls at 0.42 R0.
+- **(c)** The crack does advance, so the earlier misreading did not recur.
+- **(d)** Finite strain with N = 0.01 still runs away (2.70 by 0.07 R0).
+- **Reviewer reading.** This is a regime boundary, not a code bug. N ≈ 0 near s = 2.75 is at the strength-ratio limit, where the near-tip field is not resolved at h/2. T&H's 1.5–1.6 came from coarse CST elements, and their own finer mesh gave a higher K, so the mismatch with T&H Fig. 5 here is not evidence against our code. **R9-1 is closed with a documented validity range:**
+
+  | model | verified range |
+  |---|---|
+  | finite strain, N = 0.1 | s ≤ 3.0 (about 4% mesh uncertainty at 3.0) |
+  | N = 0, small strain | s ≤ 2.6 |
+  | N = 0, finite strain | checked only at s = 2.25 |
+  | N ≈ 0 at s ≥ 2.75 | not converged, in either formulation |
+
+- **R9-2, PASS.** At s = 2.25, the N = 0 finite baseline agrees within 0.4% between h and h/2. K ≈ 1.07–1.08, slightly above T&H's 1.0–1.05, consistent with our finer-mesh trend.
+- **Softening at 2.25 matches the baseline within 0.4%.** Tip p (about 1%) never reaches p_s = 0.15. This is a correct null result. It tests nothing about the network, because the drop never engages.
+- **Combined reading [H], accepted as a hypothesis.** Yield softening and the network matter only where tip plastic strains reach p_s, which at p_s = 0.15 means near the strength-ratio limit, outside the converged range.
+- **On the proposed sharper drop (p_s ≈ 0.03):**
+  - Glassy epoxies do show yield drops over a few per cent strain, so this is physically motivated.
+  - C_R,crit = (0.1/0.03)/3.7 ≈ 0.9σ_Y is well above the typical glassy-epoxy network moduli in the literature (C_R/σ_Y ≈ 0.05–0.2; Arruda–Boyce-type fits) [L, not re-verified here].
+  - So the network cannot regularise, and that test is ill-posed without gradient or nonlocal regularisation and an internal length with no measured epoxy value.
+  - This makes it a scope decision for Kutai, as the developer says.
+- **Status: PASS WITH CAVEATS.** The diagnosis is accepted and the validity range must be recorded in VERIFICATION and file 21. The softening × network question stays open at the edge of the model's converged range.
