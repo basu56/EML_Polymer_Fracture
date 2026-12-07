@@ -8,7 +8,7 @@ What it does
 - loads fields.xdmf (point data: displacement, cohesive_lambda_max; cell data: eq_plastic_strain,
   von_Mises_stress, sigma_yy, mean_stress, stress_work_density). Units: sigma_Y = 1, Gamma0 = 1,
   so stresses are in units of sigma_Y and lengths in model units (R0 is in info.json and frames.csv).
-- clips to a near-tip box of half-width `box` R0 (the far field is 100 R0 and hides the tip),
+- clips to a box of half-width `box` R0 centred on the crack tip of that frame (the far field is 100 R0 and hides the tip),
 - reflects about y = 0 so the full crack is shown (half model in the solve),
 - warps by displacement (`warp` = magnification, default 1 = true scale),
 - makes one render view per field and writes PNGs plus a state file `views.pvsm` next to fields.xdmf.
@@ -46,11 +46,12 @@ scene = GetAnimationScene(); scene.UpdateAnimationUsingDataTimeSteps(); scene.An
 clip = Clip(registrationName="near_tip", Input=src)
 clip.ClipType = "Box"
 L = a.box * R0
-clip.ClipType.Position = [-L, 0.0, -1.0]
+xt = float(fr["da_over_R0"]) * R0   # window centred on the current crack tip
+clip.ClipType.Position = [xt - L, 0.0, -1.0]
 clip.ClipType.Length = [2 * L, L, 2.0]
 clip.Invert = 1
 refl = Reflect(registrationName="full_crack", Input=clip)
-refl.Plane = "Y Min"; refl.Center = 0.0; refl.CopyInput = 1
+refl.Plane = "Y Min"; refl.Center = 0.0; refl.CopyInput = 1  # half model -> full crack
 warp = WarpByVector(registrationName="deformed", Input=refl)
 warp.Vectors = ["POINTS", "displacement"]; warp.ScaleFactor = a.warp
 
@@ -68,7 +69,7 @@ for i, (assoc, name) in enumerate(fields):
     bar = GetScalarBar(GetColorTransferFunction(name), view)
     bar.Title = name; bar.ComponentTitle = ""
     view.InteractionMode = "2D"
-    view.CameraPosition = [0, 0, 10 * L]; view.CameraFocalPoint = [0, 0, 0]; view.CameraViewUp = [0, 1, 0]
+    view.CameraPosition = [xt, 0, 10 * L]; view.CameraFocalPoint = [xt, 0, 0]; view.CameraViewUp = [0, 1, 0]
     view.CameraParallelScale = 0.6 * L
     Render(view)
     SaveScreenshot(os.path.join(pvdir, f"{tag}_{name}.png"), view, ImageResolution=[1800, 1200])

@@ -12,6 +12,19 @@ Mechanics first, ML later: nothing here is validated against experiment yet.
   are both traced.
 - `VERIFICATION.md` — verification cases and results.
 
+## Model status (read before using results)
+The cleared range of every option is in the validity table of `VERIFICATION.md` ("Validity range of the SSY model").
+- Core model (`--finite`, power-law hardening N, `--control arc`, `R_over_R0 1000`): cleared for σ̂/σ_Y ≤ 3.0 at N = 0.1
+  (finite strain); see the table for N = 0.
+- `--soft`, `--p_soft`, `--vp_law` (power-law overstress and Eyring, `--vp_m`, `--vp_Lambda`, `--vp_sc`) and
+  `--unload_at`: **exploratory**. The code passes homogeneous tests 4–6; crack-tip results are withdrawn (§5g–§5k);
+  softening is not regularised.
+- Network options (`--CR`, `--n_chain`, 8-chain back-stress): **minor correction** (−1 to −3% in K). Quote only as
+  same-mesh differences (review R6-4).
+- `analysis/impact_bridge.py`: [H] illustration (review I1 PASS WITH CAVEATS, R7). `analysis/network_exponents.py`:
+  literature-sourced exponents, cleared as labelled (review 27).
+- Review reports: `reviews/`.
+
 ## Units
 σ_Y = 1, Γ0 = 1. K0 = [EΓ0/(1−ν²)]^½. R0 = EΓ0/[3π(1−ν²)σ_Y²].
 

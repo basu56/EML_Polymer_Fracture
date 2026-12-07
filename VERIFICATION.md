@@ -167,3 +167,209 @@ Not cleared: the architecture sweep. Conditions: C1 reproduce T&H Fig. 3 (N = 0.
 whether the overshoot appears; C2 energy ledger closing to 2%; C3 define and justify the toughness the sweep
 extracts (peak vs tail). Recommended: C4 deformation-theory arc run to λ = 1 with N = 0.1; C5 one growth mesh check
 at 2.75; C6 label T&H comparisons as tail values (done above). No model number is a result until C1–C3 pass.
+
+## Check 4 — Conditions C1–C3 of the re-review (branch `dev/th-verification`)
+
+### C1. T&H Fig. 3 (N = 0.1, σ_Y/E = 0.003, ν = 0.3), element size h = Δ0 = 10 δc as in T&H, R = 1000 R0
+T&H's mesh (their §2): square elements Δ0 of four CST triangles, δc = 0.1 Δ0, R0/Δ0 = 9.18 at σ̂/σ_Y = 3.5;
+they report that doubling Δ0 lowers K_ss "noticeably" and halving it raises K_ss "slightly". Here h/R0 = 0.127,
+0.109, 0.106, 0.102 for σ̂/σ_Y = 3.0, 3.5, 3.6, 3.75 (P2–P1 triangles of size h). Figure `figures/fig_TH_fig3_N01.png`
+(T&H values read by eye, ±0.15).
+
+| σ̂/σ_Y | first separation | K/K0 at Δa = 1 R0 | 2 R0 | end (Δa) | T&H Fig. 3 at 1 / 2 R0 / plateau |
+|---|---|---|---|---|---|
+| 3.0 | 1.42 | 1.56 (peak 1.57 at 0.5–1 R0) | 1.51 | 1.38 (7.2) | 1.47 / 1.47 / 1.47 |
+| 3.5 | 1.56 | 2.79 | 2.87 | 2.87 (4.3, flat 2–4 R0) | 1.95 / 2.2 / 2.4 |
+| 3.6 | 1.6 | 3.25 | 3.44 | (run stopped at 2.1) | 2.1 / 2.6 / 3.1 |
+| 3.75 | 1.6 | 3.97 | 4.45 | 4.7 (2.8, rising) | 2.2 / 2.85 / ≥ 4.15 |
+
+Mesh at 3.5: h = 2Δ0 gives 2.47 / 2.61 at 1 / 2 R0 (8% lower); h = Δ0/2 agrees with h = Δ0 to 0.6 R0.
+Maximum plastic strain 0.04 (3.0), 0.10 (3.5), 0.13 (3.75).
+
+Reading [verification result]: at σ̂/σ_Y = 3.0 the model agrees with Fig. 3 within ≈ 0.1 K0 up to Δa ≈ 2.5 R0 (T&H's
+last point) but then decays to 1.38 by 7 R0 (overshoot ≈ 0.19 K0, weaker than with N = 0). At 3.5–3.75 the model is
+**30–60% above Fig. 3** at Δa = 1–2 R0 and rises much faster. Mesh coarsening explains ≈ 8%, not the gap. Already at
+first separation the model sits at 1.4–1.6 K0 against T&H's curves starting near 1.0–1.1, i.e. the
+pre-initiation plastic dissipation found in Check 3a is larger here. The overshoot (C1 question): present at 3.0,
+absent at 3.5–3.75 within the computed range (monotone rise, as T&H). **C1 is not met for σ̂/σ_Y ≥ 3.5.** Leading
+candidate [hypothesis]: T&H solve finite-strain J2 and apply true stress in the traction law (their §2); near-tip
+blunting changes the pre-initiation stress state, which in the small-strain model is where the extra toughness
+appears. Not tested here (no finite-strain implementation).
+
+### C2. Energy ledger (σ̂/σ_Y = 2.5, N = 0, h = 0.11 R0, R = 1000 R0)
+Every accepted state records W_ext (boundary reactions, trapezoidal), ∫W dx (stress work = U_el + D_p), U_el and the
+cohesive work C (half model). Global closure |W_ext − ∫W dx − C| ≤ 0.37 against W_ext ≈ 1.5e3 and dissipation
+≈ 160 (0.2% of dissipated energy). Locked wake energy from elastic–plastic unloading to K = 0 at Δa = 2–6 R0
+(`unload.json`; reverse plasticity during unloading ≤ 0.01). Rates per unit crack advance, full body, units Γ0:
+
+| Δa window | G = (K/K0)² | Γ0 + cohesive excess | 2 dD_p/da | 2 dU_locked/da | sum | residual |
+|---|---|---|---|---|---|---|
+| 4–5 R0 | 1.425 | 1.015 | 0.328 | 0.055 | 1.398 | 0.027 (1.9%) |
+| 5–6 R0 | 1.405 | 0.990 | 0.314 | 0.055 | 1.359 | 0.046 (3.3%) |
+
+The reviewer's unattributed 0.09 Γ0 is mostly locked elastic energy in the wake (0.055 Γ0). The rest is (i) J_far/G
+= 0.99 at this mesh (0.014) and (ii) K still falling (≈ −0.02 K0 per R0), so the far-field energy flux is not the
+steady-state flux; the larger residual in the later window comes with the larger relative K change. With the
+global ledger closing to 0.2%, the rate ledger closes to 2% at 4–5 R0 and 3.3% at 5–6 R0. [verification result]
+
+### C3. Toughness quantity for the sweep (proposal; class-B choice, alternatives below)
+- **Primary: steady-state propagation toughness Γ_ss = (K_tail/K0)² Γ0**, K_tail = mean K over the last 1 R0
+  once that mean changes by < 0.02 K0 per R0. Physical justification: in a DCB (the quasi-static target) the crack
+  grows by millimetres while R0 = EΓ0/[3π(1 − ν²)σ_Y²] is ≈ 5–10 μm for a glassy epoxy (E ≈ 3 GPa, σ_Y ≈ 70 MPa,
+  Γ0 ≈ 100 J/m²), so the measured plateau G_c is the steady-state value (Δa ≫ R0); the peak is passed within
+  ≈ 1 R0 and is not resolved by a DCB.
+- **Secondary, always reported: K_peak** (maximum within 2 R0) and the overshoot ratio K_peak/K_tail. Under load
+  (K) control growth becomes unstable at the peak when dR/da < 0 beyond it (stability, Anderson §2.4–2.5); this is
+  the quantity relevant to initiation-controlled failure, and it carries the mesh-dependent pre-initiation
+  dissipation (Checks 3a, 3b), so it needs N > 0 to be mesh-converged.
+- Alternatives considered: K_peak as primary (cheap, reached early, but overshoot is absent in T&H and mesh/strain
+  dependent); K at fixed Δa = 5 R0 (simple but not a material property while K is still changing).
+- Consequences: the sweep must run each case to steady state (≈ 3–7 R0 here; longer near the asymptote), use
+  N ≥ 0.05, and stay where small strain holds; given C1, the sweep window is σ̂/σ_Y ≤ 3.0 until finite strain exists.
+
+### Corrections after review rev2 (PASS WITH CAVEATS: exploratory sweep cleared for N = 0.1, σ̂/σ_Y ≤ 3.0)
+- R2-1: the "first separation" column in C1 was the second ligament node. The tip node separates at K ≈ 1.12–1.13 K0
+  (reviewer's node-control runs at 3.5: 1.115/1.117/1.117, 1.163 at h/2), in line with T&H's start near 1.1. The
+  "larger pre-initiation dissipation" reading is withdrawn: the gap to Fig. 3 opens in the first 0.1–0.3 R0 of growth.
+- R2-2: reviewer's Fig. 3 readings at 1 / 2 R0: 3.6 ≈ 2.2 / 2.75, 3.75 ≈ 2.5 / 3.2 (mine were ≈ 0.3 low at 3.75).
+
+### R2-4 discriminating test: finite strain (σ̂/σ_Y = 3.5, N = 0.1, h = Δ0, R = 1000 R0)
+`--finite`: J2 with multiplicative split (Simo 1988; isochoric elastic left Cauchy–Green tensor as history, Kirchhoff
+stress τ = J p I + μ dev b̄e, P2–P1 with p = κ(J − 1/J)/2), same power-law return with μ → μ̄. Elastic check: K_init
+1.004 K0, J path-independent outside the process zone (as in small strain).
+
+| model | K/K0 at Δa = 0.5 / 1 / 2 / 3 R0 |
+|---|---|
+| small strain | 2.57 / 2.76 / 2.87 / 2.88 |
+| finite strain, nominal traction | 2.80 / 3.13 / 3.37 / 3.47 |
+| finite strain, true-stress traction (T&H) | 2.78 / 3.10 / 3.31 / – |
+| T&H Fig. 3 (reviewer's reading) | – / ≈ 1.9 / ≈ 2.2 / ≈ 2.35 |
+
+At 3.0: small 1.58 / 1.52 / 1.46 at 1 / 2 / 3 R0; finite 1.60 / 1.55 / 1.48. Reading [verification result]: finite strain
+raises K and moves the model further from Fig. 3 above 3.0. The finite-strain hypothesis for the gap is refuted.
+The reviewer's alternative (T&H's coarse CST crossed-triangle elements under-resolve early growth) is untested.
+
+## Check 5 — 8-chain network, homogeneous finite-strain tests, mesh defect, amplification curve (2026-12-07)
+
+### 5a. Homogeneous tests (R2-4 requirement) — `tests/test_finite_homogeneous.py`, all pass
+(1) plane-strain isochoric stretch to log strain 0.54: Mises Cauchy stress vs T&H Eq. 1.6 flow stress, error 3e-13;
+kinematics p = ε_e − σ_e/3μ, 3e-5. (2) 90° rigid rotation at λ = 1.3: stress rotates objectively, 7e-13.
+(3) 8-chain network stress vs analytic Arruda–Boyce (Padé), 5e-13.
+
+### 5b. Mesh defect found and fixed [verification]
+Runs with h = 0.127 and 0.139 R0 (R = 1000 R0) stored 77% of the elastic energy in two far-field cells at the
+crack-face/outer-arc corner (−R, 0): W_ext at K = 0.05 K0 was 210 vs the analytic half-model K-field value 22.56, and
+U_el ≠ W_st. Meshes with h = 0.109 and 0.153 were unaffected (22.53). Fix (af3ece0): mesh size capped at R/60 + 0.5 d
+along the outer arc and its corners. Fixed mesh: 22.534 (0.1% from analytic), U_el = W_st. Effect on results: K too
+high by 0.6–1.4% at all crack lengths (Γ by 1.3–2.8%), the same in every affected run (FS_s3.0 vs MESHFIX_h0.127:
+−0.28 / −1.40 / −1.11 / −0.64 / −0.81 / −0.69% in successive 1 R0 windows). The ledger closure W_ext = W_st + Coh was
+unaffected (both sides contain the spurious energy); the U_el / D_p split of affected runs is invalid.
+Affected and superseded: FS_s3.0, NET_* (2×2), FS_s2.75 (h 0.139). Not affected: FS_s2.5, FS_s3.5, C1/C2 small-strain
+runs (energy checked at the first step).
+
+### 5c. Network map (σ̂/σ_Y = 3.0, N = 0.1, finite, E/σ_Y = 333, h = 0.127, defect mesh) [model result]
+Γss/Γ0 (last 1 R0, drift ≤ 0.016 K0/R0 at 7.2 R0): none 1.907; n25/C0.1 1.880; n25/C0.3 1.858; n4/C0.1 1.881;
+n4/C0.3 1.844. Peak / overshoot: 1.63/1.18, 1.62/1.18, 1.59/1.17, 1.63/1.19, 1.58/1.17. Ledger closes to < 1e-5.
+Differences are common-mode with respect to the mesh defect; fixed-mesh rerun of n4/C0.3 pending.
+Fixed-mesh no-network: 1.899 at 6.33 R0 (run ended by a container restart, drift −0.02 K0/R0).
+
+### 5d. Amplification curve A(s) = Γss/Γ0 (N = 0.1, finite, h = Δ0) [model result]
+s = 2.5: 1.206 (h = 0.153, steady: tail change 0.000 K0 over the last 2 R0, peak 1.146). s = 3.0: 1.899 (fixed mesh).
+s = 2.25, 2.75 and the h/2 check at 3.0 (h = 0.0635) running.
+
+### 5e. Open
+E/σ_Y = 40 with --finite stalls after initiation (arc step does not converge); small strain runs. Unresolved.
+
+### 5f. Revisions after the Check 5 review (R5-1 to R5-5; report reviews/2026-12-07_Check5_network_map_review.md)
+- R5-3 amplification curve on fixed meshes (h = Δ0), all run 6.3–7.2 R0 to steady state:
+  A = Γss/Γ0 = 1.096 / 1.206 / 1.447 / 1.907 at s = 2.25 / 2.5 / 2.75 / 3.0; secant g = 0.91 / 1.91 / 3.17.
+  h/2 check at s = 3.0 (h = 0.0635, to 3.3 R0 so far): windowed K −0.36 / +0.30 / −1.51 / −1.53% vs h = Δ0;
+  peak 1.622 vs 1.611. Figure figures/fig_amplification.png.
+- R5-4 fixed-mesh network map (windowed K vs no network, 1 R0 windows from 0 to 7 R0):
+  n4/C0.1: −0.81 +0.61 +0.15 −0.60 −0.50 −0.09 −1.01% (not resolved); n4/C0.3: −2.63 −1.20 −1.63 −2.02 −1.73 −1.65
+  −1.57% (resolved, Γss 1.834 vs 1.907). n25/C0.3 rerun in progress; n25/C0.1 not rerun (unresolved on old mesh).
+- R5-2, R5-1: interpretation rewritten in paper-folder file 21 v2 (scoped claims; exponents as hypotheses; no
+  single neutral β_Y).
+- R5-5 yield softening (--soft d --p_soft p_s, σ_f = σ_Y[1 − d(1 − e^{−p/p_s})], N = 0; homogeneous test (4) passes,
+  3e-14). s = 2.75, h = 0.139, finite strain:
+  d = 0.2, p_s = 0.05: arc control fails by 0.07–0.21 R0 with and without network (localization).
+  d = 0.1, p_s = 0.15: no network K/K0 = 2.10 / 2.83 / 3.89 at Δa = 0.1 / 0.25 / 0.5 R0, rising until the solver
+  stops at 0.62 R0 (4.11); with n4/C0.3: 1.81 / 2.26 / 2.43 / 2.35 at 0.1 / 0.25 / 0.5 / 1.0 R0 (stops 1.18 R0);
+  n25/C0.3: 1.85 / 2.32 / 2.62 / 2.57 (running). Not steady state, no mesh check: exploratory only.
+  Reading [H]: without re-hardening the post-drop flow stress 0.9 σ_Y puts the effective s at 3.06, beyond the N = 0
+  steady-state limit (T&H ≈ 2.97), so K grows without bound; the network's re-hardening bounds it, and the stiffer
+  short-strand network bounds it lower. This is the softening/re-hardening route the review named.
+- Scope: every result in Check 5 is at E/σ_Y = 333 (E/σ_Y = 40 with --finite still stalls; open).
+
+### 5g. Controls R6-3 and h/2 at s = 3.0 (closed by review 0e9a3ea)
+h/2 at 3.0 to 7 R0: Γss 1.836 vs 1.907 (K −2.3 to −2.5% beyond 3 R0). R6-4: network effects are quoted only as
+same-mesh differences (n4/C0.3 −4% equals the mesh change); refinement lowers Γss here while T&H report the opposite.
+n25/C0.3 fixed mesh: 1.839 (n4/C0.3 1.834). Controls: Prandtl s_eff 3.056 unbounded (stops 0.19 R0); softening at
+2.5 steady K_tail 1.20; n4/C0.3 + softening at h/2 differs from h by up to 35% at 0.1 R0 → bounded softening levels
+withdrawn. Next: overstress regularization, pass = n4 at h and h/2 within 3% to ≥ 1 R0.
+
+### 5h. Overstress regularization attempt (m = 0.05, Λ = 0.01 per load unit, d = 0.1, p_s = 0.15, s = 2.75): FAILS
+K/K0 at Δa = 0.1 / 0.2 / 0.4 R0: n4/C0.3 at h 1.71 / 2.00 / 2.49, at h/2 2.11 / 2.64 / 3.59 (criterion: within 3% to
+1 R0). All cases rise without bound (none 5.9, n4 4.9, n25 5.1 K0 at 2 R0). Reading: at this Λ the plastic strain rate
+is below ε̇0, so the overstress factor is < 1 and lowers the flow stress, pushing the effective strength ratio further
+past the Prandtl limit; with m = 0.05 the rate dependence is too weak to set a length above h. Status: softening ×
+network question OPEN. Options: realistic Eyring activation parameters at a stated loading rate (stronger rate
+sensitivity), or gradient plasticity (internal length). Not pursued further today.
+
+### 5i. Ree-Eyring regularization (Kutai's choice 13:24): σ_c = 0.04 σ_Y, d = 0.1, p_s = 0.15, N = 0, s = 2.75
+Homogeneous test (6): exact to 3e-15 at Λ = 1e-2 and 1e-4; 100× faster loading raises flow stress by σ_c ln 100.
+- Λ = 1e-2 (tip near reference rate): n4/C0.3 K = 1.76 / 2.57 / 3.74 at 0.1 / 0.4 / 1.0 R0 (h); h/2 2.17 at 0.1 R0.
+  Unbounded and mesh-dependent: FAIL.
+- Λ = 1e-4 (100× faster): n4/C0.3 at h 1.270 / 1.366 / 1.414 / 1.401 / 1.324 at 0.1 / 0.4 / 1 / 2 / 5 R0; at h/2
+  1.335 / 1.449 / 1.514 / 1.514 (0.1 / 0.4 / 1 / 2 R0): +5 to +8%, bounded but FAILS the 3% criterion.
+  Same mesh (h), K at 1 R0: no network 1.446, n4/C0.3 1.414, n25/C0.3 1.419 (network −2%, below the 7% mesh effect).
+Reading [H]: at the fast rate the rate strengthening (≈ σ_c ln 100 ≈ 0.18 σ_Y) outweighs the 10% yield drop, so the
+material is effectively non-softening and the network is again a minor correction (as in §3a). Where net softening
+remains (slow rate) the problem is still ill-posed. Rate dependence with epoxy-like σ_c does not regularize net
+softening on its own.
+
+### 5j. Review R8 tests (reviews/2026-12-07_Eyring_regularisation_review.md)
+R8-1 accepted: the bounded Eyring K ≈ 1.4 corresponds to a perfectly plastic material at ≈ σ_Y (T&H Fig. 5, N = 0,
+s = 2.75: 1.5–1.6), not to §3a; net tip rate strengthening is a few per cent; the −2% network comparison was at
+K_peak (K decays to ≈ 1.32 by 5 R0).
+Test 1, homogeneous net tangent (analysis/ellipticity.py; d = 0.1, p_s = 0.15, rate-independent; plane-strain
+tension and simple shear give the same numbers): no network: min tangent −0.67 σ_Y, negative over the whole range;
+n4/C0.3: +0.43, never negative; n25/C0.3: +0.26, never negative; n4/C0.1: −0.30, negative for p < 0.087, Maxwell
+drawing stress 0.991 σ_Y (drawn strain 0.134). Critical C_R for no net softening: 0.18 σ_Y (n = 4), 0.22 σ_Y
+(n = 25) at d/p_s = 0.67; C_R,crit ≈ (d/p_s)/3.7 for n = 4 (initial network tangent ≈ 3.7 C_R).
+So the C_R = 0.3 runs never soften: their mesh dependence is not strain-softening localisation.
+Test 2, same-mesh network difference at Λ = 1e-4 (n4/C0.3 minus none): h −0.4/−1.3/−1.6/−1.9/−2.2% at
+0.1/0.2/0.4/0.6/1.0 R0; h/2 −2.6/−2.7/−2.5/−2.4% (0.1–0.6 R0). Robust as a same-mesh difference, small.
+Source of the residual mesh dependence: plain finite-strain N = 0 at s = 2.75 (no softening, no network,
+rate-independent) is itself strongly mesh-dependent and rising: h 1.61/1.96/2.27/2.86 at 0.05/0.1/0.2/0.4 R0;
+h/2 already 2.84 at 0.035 R0. The N = 0 baseline at 2.75 is not converged under finite strain, so every softening
+test at 2.75 inherits it. Next: baseline N = 0 at s = 2.25 (h, h/2) before repeating the contrast there.
+
+### 5k. R9 diagnostics (review cb01bd9: finite N = 0 at s = 2.75 FAIL; softening results at 2.75 withdrawn)
+(a) small strain N = 0, s = 2.75, R = 1000 R0: h 1.58/1.84/2.14/2.10/2.16/2.08 at 0.05/0.1/0.2/0.4/0.6/1.0 R0;
+    h/2 2.01/2.27 at 0.05/0.1 R0. Not converged near T&H's ≈ 1.6: a mesh-dependent early overshoot in small strain
+    too (as rev1 runs at R = 100: decay to 1.75 by 4 R0). Early rise is not finite-strain specific.
+(b) the finite N = 0 runs already used nominal traction (--true_traction off). Finite at h: 1.61/1.96/2.27/2.86 at
+    0.05/0.1/0.2/0.4 R0, then the arc step stalls at 0.42 R0 (K 2.89): finite strain adds a runaway beyond ≈ 0.2 R0.
+(c) the crack advances (0.42 R0 finite, 1.25 R0 small strain at h); not a held first node.
+(d) finite N = 0.01 at h/2: 2.20 at 0.05 R0, 2.70 at 0.07 R0: weak hardening does not remove the early rise.
+Conclusion: N ≈ 0 at s = 2.75 lies outside the converged range of this model (consistent with the rev1 clearance
+N = 0 only to s ≤ 2.6). Softening tests must stay where the N = 0 baseline converges.
+R9-2 baseline s = 2.25, finite, N = 0: h 1.108/1.098/1.089/1.084/1.073/1.065 at 0.05/0.1/0.4/1/2/3 R0; h/2
+1.104/1.099/1.089/1.083/1.069 (0.05–2 R0): agree within 0.4%. Cleared.
+Softening at s = 2.25 (d = 0.1, p_s = 0.15, rate-independent, h): none 1.103/1.087/1.073/1.067 at 0.1/1/2/3 R0;
+n4/C0.1 1.098/1.083/1.072/1.066: identical to each other and to the non-softening baseline within 0.4%.
+Reading [M + H]: at s = 2.25 crack-tip plastic strains are ≈ 1%, far below p_s = 0.15, so the yield drop never
+engages (flow stress falls by ≈ 0.7%). Softening and the network matter only where plastic strains reach p_s, i.e.
+near the strength-ratio limit, which is exactly where the model is not converged.
+
+### Validity range of the SSY model (closes R9-1, review 1dabf6c)
+| bulk law | cleared σ̂/σ_Y | note |
+|---|---|---|
+| finite strain, N = 0.1 | ≤ 3.0 | 4% mesh uncertainty in Γss at 3.0 (h vs h/2) |
+| small strain, N = 0 | ≤ 2.6 | rev1 benchmark |
+| finite strain, N = 0 | checked only at 2.25 | h vs h/2 within 0.4% |
+| N ≈ 0 (incl. post-drop softening) | ≥ 2.75 NOT converged | small and finite strain |
+| softening and viscoplastic options (`--soft`, `--vp_law`) | exploratory, no converged crack-tip result | homogeneous tests 4–6 pass; §5g–§5k |
+| 8-chain network effect (`--CR`, `--n_chain`) | same-mesh difference only | mesh uncertainty in absolute A ≈ 4% at s = 3.0 (R6-4) |
+T&H's 1.5–1.6 at 2.75 (N = 0) came from coarse CST elements; their finer mesh gave higher K.
