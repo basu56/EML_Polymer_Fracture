@@ -23,7 +23,10 @@ def tail(name):
     x, y = d["da_over_R0"][m], d["K_over_K0"][m]
     w = x >= x[-1] - 1.0
     w2 = (x >= x[-1] - 2.0) & ~w
-    return dict(da_end=float(x[-1]), A=float(y[w].mean() ** 2), drift=float(y[w].mean() - y[w2].mean()),
+    # Delta-a-weighted <K^2> over the last 1 R0 (review file 28 M-finding: step means are biased by uneven arc steps)
+    xw, yw = x[w], y[w]
+    A_w = float(np.trapezoid(yw**2, xw) / (xw[-1] - xw[0]))
+    return dict(da_end=float(x[-1]), A=A_w, A_stepmean=float(y[w].mean() ** 2), drift=float(y[w].mean() - y[w2].mean()),
                 peak=float(y[x <= 2].max()), tailK=float(y[w].mean()))
 
 

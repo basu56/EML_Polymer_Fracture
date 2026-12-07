@@ -42,7 +42,7 @@ for aG, ls in ((-0.5, "-"), (0.0, "--"), (0.5, ":")):
     b.plot(g, bY + (D - aG) / g, ls, color="C0", lw=1.6 if aG == -0.5 else 1.0)
     b.text(1.0 if aG!=-0.5 else 3.25, bY + (D - aG) / (1.0 if aG!=-0.5 else 3.3) + 0.03, rf"$a_{{\Gamma_0}}={aG}$", fontsize=7, ha="left" if aG!=-0.5 else "right", va="bottom", color="C0")
 b.axhline(0.5, color="k", lw=0.8, ls="-."); b.text(0.85, 0.52, r"strand counting $a_{\hat\sigma}=1/2$", fontsize=7)
-for gi, s in ((0.91, 2.25), (1.91, 2.5), (3.17, 2.75)):
+for gi, s in ((0.91, 2.25), (1.78, 2.5), (2.95, 2.75)):
     b.axvline(gi, color="0.8", lw=0.6)
 b.set_xlabel(r"$g=d\ln A/d\ln s$ (FE, $s=2.25$–$3.0$)")
 b.set_ylabel(r"$a_{\hat\sigma}$ required by Espuche $G_{Ic}$")

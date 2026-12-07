@@ -373,3 +373,24 @@ near the strength-ratio limit, which is exactly where the model is not converged
 | softening and viscoplastic options (`--soft`, `--vp_law`) | exploratory, no converged crack-tip result | homogeneous tests 4–6 pass; §5g–§5k |
 | 8-chain network effect (`--CR`, `--n_chain`) | same-mesh difference only | mesh uncertainty in absolute A ≈ 4% at s = 3.0 (R6-4) |
 T&H's 1.5–1.6 at 2.75 (N = 0) came from coarse CST elements; their finer mesh gave higher K.
+
+### Check 5l: Δa-weighted A(s) and plastic-work weighting (review 28 findings 1–2)
+- **A(s) convention.** Γss/Γ0 is now the Δa-weighted ⟨K²⟩/K0² (trapezoid in Δa), not the mean of K over arc steps squared.
+  Step sizes vary along the arc, so the step mean is biased high where K still drifts.
+  - Over the last 1 R0, A = 1.096, 1.206, 1.428, 1.846 at s = 2.25, 2.5, 2.75, 3.0 (step means 1.096, 1.206, 1.447, 1.907).
+  - Secant g = 0.91, 1.78, 2.95.
+  - Common window 5.3–6.3 R0 at s = 3.0: no network 1.840; n4/C0.1 1.822 (−1.0%); n4/C0.3 1.795 (−2.4%); n25/C0.3 1.790 (−2.7%); h/2 1.797 (−2.3%).
+  - The reviewer's 1.858 (no network, same window) differs by 1%, probably a different filter; not resolved.
+  - `analysis/molecular_map.py` uses the weighted form.
+- **Where the plastic work is done** (`analysis/plastic_work_weighting.py`).
+  - W_p = Σ_e A_e ∫₀^{p_e} σ_f dp, with the T&H power law. This is exact for isotropic J2, whatever the loading path.
+  - Base runs at s = 3.0, N = 0.1, from 0.6 R0 to the end:
+
+    | run | f(p ≤ 0.01) | f(p ≤ 0.003) | ⟨p⟩_W | p_max (cell) |
+    |---|---|---|---|---|
+    | h (MESHFIX_h0.127) | 0.895–0.908 | 0.51–0.56 | 0.0040–0.0042 | 0.030 |
+    | h/2 (FSF_s3.0_h2) | 0.886–0.905 | 0.50–0.56 | 0.0041–0.0043 | 0.041 |
+
+    So about 90% of the plastic work is done at p ≤ 0.01, and the work-weighted plastic strain is about 0.004 on both meshes (converged). p_max is not.
+  - Ledger cross-check: W_p (half model) = 114 at Δa = 5.76 R0, against (A − 1)Γ0·Δa/2 ≈ 108 plus the initial loading. They agree to within about 10%. The stress-work minus ψ ledger is not usable at finite strain at this level: far-field energy is 1.8e4, with an O(0.1%) form mismatch.
+  - Reading [M]: the network spring adds C_R(λ̄² − 1)-type back stress of order C_R·p ≈ 0.3 × 0.004 ≈ 0.1% of σ_Y at the work-weighted strain. The flow stress is shifted by much less than 1%, so a −2 to −3% effect on A at g ≈ 3 needs the shift to act where the work is done, i.e. near the tip. This is consistent with the reviewer's estimate of ≈ 1%.
