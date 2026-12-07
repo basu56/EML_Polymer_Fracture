@@ -128,7 +128,7 @@ K/K0 = 1.016 to 1.081 over Δa = 7 R0, i.e. ≈ Δa/R. With R = 1000 R0 the drif
 Protocol: compare the mean K over the last 1 R0 of growth with values read by eye from T&H Fig. 5 (±0.1 K0);
 call a run steady when that mean changed by less than 0.02 K0 over the preceding R0. Normalization: K0.
 
-| σ̂/σ_Y | Δa reached / R0 | K/K0, last 1 R0 | steady? | T&H Fig. 5 (by eye) |
+| σ̂/σ_Y | Δa reached / R0 | K/K0, tail value (last 1 R0) | steady? | T&H Fig. 5 (by eye) |
 |---|---|---|---|---|
 | 2.0 | 7.2 | 1.019 | yes | ≈ 1.02 |
 | 2.5 | 7.3 | 1.184 | yes | ≈ 1.2 |
@@ -151,3 +151,19 @@ T&H's finite-strain solution is the reference. Finite strain is not implemented;
 σ̂/σ_Y ≤ 2.6.
 
 Results are added here only after they converge; see the review folder for the re-review request.
+
+## Re-review status (2026-12-07, `reviews/2026-12-07_TH1992_SSY_rev1_review.md`): PASS WITH CAVEATS
+
+Cleared: the N = 0 benchmark at σ̂/σ_Y ≤ 2.6, compared as **tail values** (mean K over the last 1 R0 of growth).
+Caveats recorded by the reviewer:
+1. **R-curve overshoot also at 2.5 and 2.6**: peak 1.37 K0 at Δa ≈ 0.44 R0 falling to 1.16–1.18 (2.5); peak ≈ 1.6
+   falling to 1.27 (2.6). T&H's curves rise monotonically. Under rising K the toughness an experiment sees is the
+   peak, so agreement of the tail with Fig. 5 may be coincidental.
+2. **Energy ledger not closed**: plastic dissipation accounts for ≈ 80% of G − Γ0 at Δa = 4–5 R0 (2 dD_p/da = 0.34
+   vs 0.43); 0.09 Γ0 unattributed (reviewer's `reviews/tools/ssy_rev1_dissipation.py`).
+3. **N = 0 initiation convergence undecided**: mesh-layout differences alone change K_init by ≈ 1%.
+
+Not cleared: the architecture sweep. Conditions: C1 reproduce T&H Fig. 3 (N = 0.1, σ̂/σ_Y = 2.5–3.75) and report
+whether the overshoot appears; C2 energy ledger closing to 2%; C3 define and justify the toughness the sweep
+extracts (peak vs tail). Recommended: C4 deformation-theory arc run to λ = 1 with N = 0.1; C5 one growth mesh check
+at 2.75; C6 label T&H comparisons as tail values (done above). No model number is a result until C1–C3 pass.
