@@ -1,0 +1,75 @@
+{
+  "debug": false,
+  "N": 0.0,
+  "mixed": true,
+  "E": 300.0,
+  "nu": 0.3,
+  "H": 0.0,
+  "shat": 2.5,
+  "lam1": 0.15,
+  "lam2": 0.5,
+  "elastic": false,
+  "R_over_R0": 100.0,
+  "Lg_over_R0": 3.0,
+  "h_over_R0": 0.11,
+  "band_over_R0": 1.0,
+  "nsub0": 1,
+  "debug_J": false,
+  "deformation": false,
+  "out_every": 100,
+  "diag_stall": false,
+  "smooth_eps": 0.0,
+  "control": "arc",
+  "arc_window": 1.0,
+  "arc_dA": 0.2,
+  "arc_dA_max": 2.0,
+  "arc_maxit": 25,
+  "arc_steps": 60,
+  "max_nodes": 100000,
+  "rings": [
+    [
+      0.2,
+      0.4
+    ],
+    [
+      0.5,
+      1.0
+    ],
+    [
+      1.0,
+      2.0
+    ],
+    [
+      2.0,
+      4.0
+    ],
+    [
+      5.0,
+      10.0
+    ],
+    [
+      10.0,
+      20.0
+    ],
+    [
+      20.0,
+      40.0
+    ]
+  ],
+  "dK0": 0.05,
+  "dK_grow": 0.01,
+  "Kmax_over_K0": 6.0,
+  "lam_switch": 0.5,
+  "stride": 1,
+  "Ktol": 0.0002,
+  "rtol": 0.003,
+  "atol": 1e-07,
+  "K0": 18.15682598006407,
+  "R0": 34.97910837184513,
+  "dc": 0.5925925925925926,
+  "R": 3497.9108371845127,
+  "Lg": 104.93732511553539,
+  "h": 3.8477019209029644,
+  "ncells": 4529,
+  "ndofs": 20841
+}

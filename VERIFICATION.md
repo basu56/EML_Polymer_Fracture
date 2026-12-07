@@ -167,3 +167,62 @@ Not cleared: the architecture sweep. Conditions: C1 reproduce T&H Fig. 3 (N = 0.
 whether the overshoot appears; C2 energy ledger closing to 2%; C3 define and justify the toughness the sweep
 extracts (peak vs tail). Recommended: C4 deformation-theory arc run to λ = 1 with N = 0.1; C5 one growth mesh check
 at 2.75; C6 label T&H comparisons as tail values (done above). No model number is a result until C1–C3 pass.
+
+## Check 4 — Conditions C1–C3 of the re-review (branch `dev/th-verification`)
+
+### C1. T&H Fig. 3 (N = 0.1, σ_Y/E = 0.003, ν = 0.3), element size h = Δ0 = 10 δc as in T&H, R = 1000 R0
+T&H's mesh (their §2): square elements Δ0 of four CST triangles, δc = 0.1 Δ0, R0/Δ0 = 9.18 at σ̂/σ_Y = 3.5;
+they report that doubling Δ0 lowers K_ss "noticeably" and halving it raises K_ss "slightly". Here h/R0 = 0.127,
+0.109, 0.106, 0.102 for σ̂/σ_Y = 3.0, 3.5, 3.6, 3.75 (P2–P1 triangles of size h). Figure `figures/fig_TH_fig3_N01.png`
+(T&H values read by eye, ±0.15).
+
+| σ̂/σ_Y | first separation | K/K0 at Δa = 1 R0 | 2 R0 | end (Δa) | T&H Fig. 3 at 1 / 2 R0 / plateau |
+|---|---|---|---|---|---|
+| 3.0 | 1.42 | 1.56 (peak 1.57 at 0.5–1 R0) | 1.51 | 1.38 (7.2) | 1.47 / 1.47 / 1.47 |
+| 3.5 | 1.56 | 2.79 | 2.87 | 2.87 (4.3, flat 2–4 R0) | 1.95 / 2.2 / 2.4 |
+| 3.6 | 1.6 | 3.25 | 3.44 | (run stopped at 2.1) | 2.1 / 2.6 / 3.1 |
+| 3.75 | 1.6 | 3.97 | 4.45 | 4.7 (2.8, rising) | 2.2 / 2.85 / ≥ 4.15 |
+
+Mesh at 3.5: h = 2Δ0 gives 2.47 / 2.61 at 1 / 2 R0 (8% lower); h = Δ0/2 agrees with h = Δ0 to 0.6 R0.
+Maximum plastic strain 0.04 (3.0), 0.10 (3.5), 0.13 (3.75).
+
+Reading [verification result]: at σ̂/σ_Y = 3.0 the model agrees with Fig. 3 within ≈ 0.1 K0 up to Δa ≈ 2.5 R0 (T&H's
+last point) but then decays to 1.38 by 7 R0 (overshoot ≈ 0.19 K0, weaker than with N = 0). At 3.5–3.75 the model is
+**30–60% above Fig. 3** at Δa = 1–2 R0 and rises much faster. Mesh coarsening explains ≈ 8%, not the gap. Already at
+first separation the model sits at 1.4–1.6 K0 against T&H's curves starting near 1.0–1.1, i.e. the
+pre-initiation plastic dissipation found in Check 3a is larger here. The overshoot (C1 question): present at 3.0,
+absent at 3.5–3.75 within the computed range (monotone rise, as T&H). **C1 is not met for σ̂/σ_Y ≥ 3.5.** Leading
+candidate [hypothesis]: T&H solve finite-strain J2 and apply true stress in the traction law (their §2); near-tip
+blunting changes the pre-initiation stress state, which in the small-strain model is where the extra toughness
+appears. Not tested here (no finite-strain implementation).
+
+### C2. Energy ledger (σ̂/σ_Y = 2.5, N = 0, h = 0.11 R0, R = 1000 R0)
+Every accepted state records W_ext (boundary reactions, trapezoidal), ∫W dx (stress work = U_el + D_p), U_el and the
+cohesive work C (half model). Global closure |W_ext − ∫W dx − C| ≤ 0.37 against W_ext ≈ 1.5e3 and dissipation
+≈ 160 (0.2% of dissipated energy). Locked wake energy from elastic–plastic unloading to K = 0 at Δa = 2–6 R0
+(`unload.json`; reverse plasticity during unloading ≤ 0.01). Rates per unit crack advance, full body, units Γ0:
+
+| Δa window | G = (K/K0)² | Γ0 + cohesive excess | 2 dD_p/da | 2 dU_locked/da | sum | residual |
+|---|---|---|---|---|---|---|
+| 4–5 R0 | 1.425 | 1.015 | 0.328 | 0.055 | 1.398 | 0.027 (1.9%) |
+| 5–6 R0 | 1.405 | 0.990 | 0.314 | 0.055 | 1.359 | 0.046 (3.3%) |
+
+The reviewer's unattributed 0.09 Γ0 is mostly locked elastic energy in the wake (0.055 Γ0). The rest is (i) J_far/G
+= 0.99 at this mesh (0.014) and (ii) K still falling (≈ −0.02 K0 per R0), so the far-field energy flux is not the
+steady-state flux; the larger residual in the later window comes with the larger relative K change. With the
+global ledger closing to 0.2%, the rate ledger closes to 2% at 4–5 R0 and 3.3% at 5–6 R0. [verification result]
+
+### C3. Toughness quantity for the sweep (proposal; class-B choice, alternatives below)
+- **Primary: steady-state propagation toughness Γ_ss = (K_tail/K0)² Γ0**, K_tail = mean K over the last 1 R0
+  once that mean changes by < 0.02 K0 per R0. Physical justification: in a DCB (the quasi-static target) the crack
+  grows by millimetres while R0 = EΓ0/[3π(1 − ν²)σ_Y²] is ≈ 5–10 μm for a glassy epoxy (E ≈ 3 GPa, σ_Y ≈ 70 MPa,
+  Γ0 ≈ 100 J/m²), so the measured plateau G_c is the steady-state value (Δa ≫ R0); the peak is passed within
+  ≈ 1 R0 and is not resolved by a DCB.
+- **Secondary, always reported: K_peak** (maximum within 2 R0) and the overshoot ratio K_peak/K_tail. Under load
+  (K) control growth becomes unstable at the peak when dR/da < 0 beyond it (stability, Anderson §2.4–2.5); this is
+  the quantity relevant to initiation-controlled failure, and it carries the mesh-dependent pre-initiation
+  dissipation (Checks 3a, 3b), so it needs N > 0 to be mesh-converged.
+- Alternatives considered: K_peak as primary (cheap, reached early, but overshoot is absent in T&H and mesh/strain
+  dependent); K at fixed Δa = 5 R0 (simple but not a material property while K is still changing).
+- Consequences: the sweep must run each case to steady state (≈ 3–7 R0 here; longer near the asymptote), use
+  N ≥ 0.05, and stay where small strain holds; given C1, the sweep window is σ̂/σ_Y ≤ 3.0 until finite strain exists.
