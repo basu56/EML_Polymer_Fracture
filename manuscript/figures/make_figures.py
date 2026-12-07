@@ -189,7 +189,7 @@ def fig0():
     box(52, 2.5, 22, 45, ec=BLUE, lw=1.3)
     groups = [(41.0, r"network (strands)", r"$C_R=\nu kT$,\ $\lambda_L=\sqrt{n}$"),
               (28.5, r"intermolecular (glass)", r"$\sigma_Y$,\ $\dot\varepsilon_0$"),
-              (16.0, r"process zone (scission)", r"$\hat\sigma$,\ $\Gamma_0$")]
+              (16.0, r"process zone", r"$\hat\sigma$,\ $\Gamma_0$")]
     for y, g, pp in groups:
         ax.text(53.5, y + 2.6, g, fontsize=7, color="0.4", style="italic")
         ax.text(53.5, y - 1.2, pp, fontsize=9)
@@ -206,7 +206,7 @@ def fig0():
     ax.plot(x0 + sx * e, y0 + sy * sig, color="black", lw=1.1)
     ax.text(x0 + 1.6, y0 + sy * 0.6, r"$\sigma_Y$", fontsize=7.5)
     ax.text(x0 + 0.27 * sx, y0 + sy * 0.28, r"softening", fontsize=6.3, color="0.35")
-    ax.text(x0 + 0.62 * sx, y0 + sy * 0.86, r"hardening" "\n" r"$C_R$, $\lambda_L$", fontsize=6.5, color=BLUE, ha="right")
+    ax.text(x0 + 0.40 * sx, y0 + sy * 0.86, r"hardening" "\n" r"$C_R$, $\lambda_L$ (assumed)", fontsize=6.3, color=BLUE, ha="center")
     ax.text(x0 + sx, y0 - 1.6, r"strain", fontsize=6.5, ha="right"); ax.text(x0 - 0.8, y0 + sy, r"stress", fontsize=6.5,
                                                                           ha="right", rotation=90, va="top")
     ax.text(88, 45.2, r"(sketch)", fontsize=6.3, color="0.45", ha="center")
