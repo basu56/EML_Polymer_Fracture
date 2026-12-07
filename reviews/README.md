@@ -1,0 +1,39 @@
+# Physics review gate
+
+Every new model, calculation or computational implementation is reviewed by an independent Physics Review Agent before it reaches `main`. This workflow was set by Kutai on 2026-12-06.
+
+## Roles
+- **Development.** Derives the model, implements it, runs it, and opens the work on a branch with its own verification record.
+- **Review.** Re-derives the equations and re-runs the key checks itself. It looks for errors and does not take the developer's confidence or verification claims at face value.
+
+## What is checked
+- **A. Physical consistency.** Are the governing equations, assumptions, constitutive relations and mechanisms right, and is the model used inside its range of validity?
+- **B. Mathematical consistency.** Derivations, dimensions, boundary and initial conditions, scalings, and any missing terms.
+- **C. Computational verification.** Does the implementation match the equations? Is it checked against analytic results and benchmarks? Are mesh, increment and convergence studied? Can discrepancies with the literature be explained?
+- **D. Interpretation.** Do the results support the claims? Is any hypothesis stated as fact? Are there alternative explanations?
+
+Three things are kept separate throughout: **verification** (solving the intended equations correctly), **validation** (do the equations represent the material) and **interpretation** (do the results support the conclusions). Passing a benchmark does not validate a constitutive model.
+
+## Status
+- **PASS.** Physics and numerics are adequately checked against the stated verification criteria.
+- **PASS WITH CAVEATS.** Usable for exploratory work, with the listed limitations documented wherever the results are used.
+- **FAIL.** A fundamental physical, mathematical or numerical problem. The developer revises, then the work is reviewed again. A failed review is never silently overridden.
+
+When the developer and the reviewer still disagree, both interpretations are written down and the question goes to Kutai.
+
+## Report (one per model or implementation, in this folder)
+Each report has seven sections:
+1. What was reviewed.
+2. Governing equations and assumptions examined.
+3. Verification tests performed.
+4. Results.
+5. Weaknesses and limitations.
+6. Required corrections.
+7. Final status.
+
+Reports are named `YYYY-MM-DD_<topic>_review.md`. The reviewer's diagnostic scripts go in `tools/`, and its run logs in `data/`.
+
+## Log
+| Date | Item | Status | Report |
+|---|---|---|---|
+| 2026-12-07 | SSY cohesive model, T&H 1992 verification (main `f35042d`) | **FAIL** | [2026-12-07_TH1992_SSY_review.md](2026-12-07_TH1992_SSY_review.md) |
