@@ -249,6 +249,8 @@ def run(params: dict, outdir: Path):
     else:
         dofs_out = fem.locate_dofs_topological(W, gdim - 1, outer_facets)
         bc = fem.dirichletbc(u_bc, dofs_out)
+    zero_bc = fem.Function(Vc)
+    bc0 = fem.dirichletbc(zero_bc, dofs_out, WU) if mixed else fem.dirichletbc(zero_bc, dofs_out)
 
     opts = {
         "snes_type": "newtonls",
@@ -467,7 +469,114 @@ def run(params: dict, outdir: Path):
     F_form = fem.form(F)
     stride = params["stride"]
     dKbox = [0.01 * K0]
-    for j in range(0, len(lig_x), stride):
+
+    def run_arc():
+        """Phase B by arc-length-type control (review R5). The controlled quantity is the opening 'area'
+        A = sum of u_y over the unseparated ligament nodes within Lw = arc_window*R0 ahead of the tip.
+        K is an extra unknown; each Newton step solves the bordered system
+            J a = -R,  J b = -J e_K,  du = a + dK (b + e_K),  c.(u + du) = A_target,
+        with homogeneous Dirichlet data on the outer boundary for a and b (e_K = unit K field carries the
+        boundary data). Unlike single-node control, A grows monotonically through snap-back events in which
+        one node unloads while another opens, so the equilibrium path can be followed past them."""
+        from dolfinx.fem.petsc import assemble_matrix
+        J_form = fem.form(ufl.derivative(F, u))
+        JeK_form = fem.form(ufl.derivative(F, u, u_unit))
+        bdofs = np.asarray(bc.dof_indices()[0], dtype=np.int64)
+        eK = u_unit.x.array.copy()
+        ksp = PETSc.KSP().create(msh.comm)
+        ksp.setType("preonly"); pc = ksp.getPC(); pc.setType("lu"); pc.setFactorSolverType("mumps")
+        lig_y = map1[lig_order]
+        Lw = params["arc_window"] * R0
+        x_vec = None
+
+        def weights():
+            a_tip = tip_positions()[0]
+            lmx = lam_max.x.array[lig_order]
+            m = (lmx < 0.99) & (lig_x <= a_tip + Lw)
+            c = np.zeros_like(u.x.array)
+            c[lig_y[m]] = 1.0
+            return c, int(m.sum())
+
+        def newton(A_t, c, K_p, u_p):
+            nonlocal x_vec
+            K = K_p
+            u.x.array[:] = u_p
+            u_bc.x.array[:] = K * u_unitV.x.array
+            for it in range(params["arc_maxit"] + 1):
+                Rv = assemble_vector(F_form)
+                Rv.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+                Rv.array[bdofs] = 0.0
+                rn = Rv.norm()
+                g = float(c @ u.x.array) - A_t
+                if not np.isfinite(rn):
+                    Rv.destroy(); return False, it, K
+                if rn < params["atol"] * 10 and abs(g) < 1e-10 * max(1.0, abs(A_t)):
+                    Rv.destroy(); return True, it, K
+                if it == params["arc_maxit"]:
+                    Rv.destroy(); return False, it, K
+                Am = assemble_matrix(J_form, bcs=[bc0]); Am.assemble()
+                tv = assemble_vector(JeK_form)
+                tv.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+                tv.array[bdofs] = 0.0
+                ksp.setOperators(Am)
+                if x_vec is None:
+                    x_vec = Am.createVecRight()
+                Rv.scale(-1.0); ksp.solve(Rv, x_vec); a_ = x_vec.array.copy()
+                tv.scale(-1.0); ksp.solve(tv, x_vec); b_ = x_vec.array.copy()
+                Am.destroy(); Rv.destroy(); tv.destroy()
+                v_ = b_ + eK
+                cv = float(c @ v_)
+                dK_ = (A_t - float(c @ (u.x.array + a_))) / cv
+                u.x.array[:] += a_ + dK_ * v_
+                K += dK_
+                u_bc.x.array[:] = K * u_unitV.x.array
+            return False, params["arc_maxit"], K
+
+        dA = params["arc_dA"] * 0.5 * dc
+        dA_min, dA_max = 1e-4 * 0.5 * dc, params["arc_dA_max"] * 0.5 * dc
+        prev = None  # (dA, du, dK) of last accepted step for the secant predictor
+        initiated = tip_positions()[0] > 0 or lam_max.x.array[lig_order[0]] >= 0.99
+        nstep = 0
+        while nstep < params["arc_steps"]:
+            c, nw = weights()
+            A_t = float(c @ u_state) + dA
+            if prev is not None:
+                sc = dA / prev[0]
+                K_p, u_p = state["K"] + sc * prev[2], u_state + sc * prev[1]
+            else:
+                K_p, u_p = state["K"], u_state.copy()
+            ok, its, K_new = newton(A_t, c, K_p, u_p)
+            if not ok:
+                dA *= 0.5
+                if dA < dA_min:
+                    print(f"[stop] arc step could not converge (dA -> {dA/(0.5*dc):.1e} dc/2)", flush=True)
+                    unconv.append(dict(arc_stop=True, K=state["K"] / K0, da=tip_positions()[0] / R0))
+                    break
+                continue
+            if K_new <= 0:
+                print("[stop] K became non-positive on the arc path", flush=True)
+                break
+            du_ = u.x.array - u_state
+            prev = (dA, du_.copy(), K_new - state["K"])
+            a_tip = accept(K_new, its, "arc")
+            nstep += 1
+            if not initiated and lam_max.x.array[lig_order[0]] >= 0.99:
+                initiated = True
+                Jrings("init"); write_fields("init")
+            elif nstep % params["out_every"] == 0:
+                write_fields(f"arc{nstep}")
+            if nstep % 10 == 0:
+                print(f"[{time.time()-t0:7.1f}s] arc step {nstep} K/K0={state['K']/K0:.4f} da/R0={a_tip/R0:.3f} "
+                      f"its={its} dA={dA/(0.5*dc):.3f} nw={nw}", flush=True)
+                _write(rows, outdir)
+            if a_tip >= 0.9 * Lg or state["K"] >= Kmax:
+                break
+            if its <= 4:
+                dA = min(1.5 * dA, dA_max)
+            elif its > 10:
+                dA *= 0.7
+    control = params.get("control", "node")
+    for j in (range(0, len(lig_x), stride) if control == "node" else []):
         xc = lig_x[j]
         if xc >= 0.95 * Lg or state["K"] >= Kmax:
             break
@@ -656,6 +765,8 @@ def run(params: dict, outdir: Path):
         if len(rows) % 5 == 0 or nsub > 1:
             print(f"[{time.time()-t0:7.1f}s] xc/R0={xc/R0:.3f} K/K0={state['K']/K0:.4f} da/R0={a/R0:.3f} nsub={nsub}", flush=True)
             _write(rows, outdir)
+    if control == "arc":
+        run_arc()
     _write(rows, outdir)
     (outdir / "J.json").write_text(json.dumps(Jlog, indent=1))
     (outdir / "unconverged.json").write_text(json.dumps(dict(rejected=unconv, warm_restarts=nwarm[0]), indent=1))
@@ -677,7 +788,7 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, N=0.0, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
-                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
+                nsub0=1, debug_J=False, deformation=False, out_every=5, diag_stall=False, smooth_eps=0.0, control="node", arc_window=1.0, arc_dA=0.2, arc_dA_max=2.0, arc_maxit=25, arc_steps=100000, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
