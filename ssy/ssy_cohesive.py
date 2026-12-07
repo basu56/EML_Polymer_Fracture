@@ -405,7 +405,35 @@ def run(params: dict, outdir: Path):
             reason, its = -1, 99
         return reason > 0, its
 
+    # ---------------- energy ledger (review C2) ----------------
+    # Half model: W_ext = int W_n dx + C, with int W_n dx = U_el + D_p (W_n: accumulated stress work density,
+    # trapezoidal) and C = 1/2 int_LIG [Phi(lam_m) - 1/2 T_env(lam_m) lam_m dc + 1/2 T lam dc] dx (cohesive work on
+    # the half body, delta = 2 u_y; unloading to the origin is elastic). W_ext is accumulated from boundary reactions
+    # with the trapezoidal rule. Per unit crack advance of the full body: G = 2 dD_p/da + 2 dU_el/da + 2 dC/da.
+    def Phi_ufl(x):
+        xc_ = ufl.min_value(ufl.max_value(x, 0.0), 1.0)
+        return shat * dc * ufl.conditional(
+            ufl.lt(xc_, l1), 0.5 * xc_ ** 2 / l1,
+            ufl.conditional(ufl.lt(xc_, l2), 0.5 * l1 + (xc_ - l1),
+                            0.5 * l1 + (l2 - l1) + (xc_ - l2) - 0.5 * (xc_ - l2) ** 2 / (1 - l2)))
+    def _psi(S):
+        d = ufl.dev(S); m = ufl.tr(S) / 3
+        return ufl.inner(d, d) / (4 * mu) + m ** 2 / (2 * Kb)
+    lm_ = ufl.max_value(lam_max, 1e-8)
+    T_acc = T_env(lm_) * lam / lm_
+    E_forms = dict(Uel=fem.form(_psi(sig_n) * dx), Wst=fem.form(W_n * dx),
+                   Coh=fem.form(0.5 * (Phi_ufl(lm_) - 0.5 * T_env(lm_) * lm_ * dc + 0.5 * T_acc * lam * dc) * ds(LIG)))
+    F_led = fem.form(F)
+    bdofs_led = np.asarray(bc.dof_indices()[0], dtype=np.int64)
+    led = dict(Wext=0.0, f_prev=np.zeros(bdofs_led.size), u_prev=np.zeros(bdofs_led.size))
+    from dolfinx.fem.petsc import assemble_vector as _asmv
+
     def accept(K_new, its, mode):
+        bv = _asmv(F_led); bv.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        f_new = bv.array[bdofs_led].copy(); bv.destroy()
+        u_new_b = u.x.array[bdofs_led].copy()
+        led["Wext"] += 0.5 * float((led["f_prev"] + f_new) @ (u_new_b - led["u_prev"]))
+        led["f_prev"], led["u_prev"] = f_new, u_new_b
         state["du"] = u.x.array - u_state
         state["dK"] = K_new - state["K"]
         state["K"] = K_new
@@ -427,7 +455,8 @@ def run(params: dict, outdir: Path):
         u_state[:] = u.x.array
         a, zone = tip_positions()
         rows.append(dict(step=len(rows) + 1, mode=mode, K_over_K0=K_new / K0, da_over_R0=a / R0,
-                         zone_over_R0=zone / R0, pmax=float(p_tmp.x.array.max()), newton=its))
+                         zone_over_R0=zone / R0, pmax=float(p_tmp.x.array.max()), newton=its,
+                         **{k: fem.assemble_scalar(f) for k, f in E_forms.items()}, Wext=led["Wext"]))
         if (not elastic) and sY_c.value > 2 * sY:
             sY_c.value = sY
         return a
