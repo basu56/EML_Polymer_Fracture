@@ -34,3 +34,7 @@ conda env create -f environment.yml   # or micromamba
 python ssy/ssy_cohesive.py --shat 2.5 --out runs/TH_s2.5
 ```
 - `data/verification/` — run histories (CSV) and parameters (JSON) behind VERIFICATION.md.
+
+## Review gate
+Nothing reaches `main` without an independent physics review. See `reviews/README.md` for the workflow and the review log.
+Current status of the T&H verification code: **PASS WITH CAVEATS** (revision 2, 2026-12-07): exploratory sweep cleared for N = 0.1, σ̂/σY ≤ 3.0. See `reviews/2026-12-07_TH1992_SSY_rev2_review.md`.
