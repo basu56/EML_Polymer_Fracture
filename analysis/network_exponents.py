@@ -1,4 +1,7 @@
-"""Sourced network exponents: Miller-Macosko strand density for two literature epoxy series
+"""STATUS: cleared as labelled (review 27, PASS WITH CAVEATS after R10). a_sigma_hat remains unsourced;
+a_Gamma0 ~ -0.8 [D, H] only if initiation toughness ~ Gamma0.
+
+Sourced network exponents: Miller-Macosko strand density for two literature epoxy series
 and the log-slopes of yield stress against strand density.
 
 Labels: data digitized from figures [L]; strand densities from Miller-Macosko [D] under

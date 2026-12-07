@@ -370,4 +370,6 @@ near the strength-ratio limit, which is exactly where the model is not converged
 | small strain, N = 0 | ≤ 2.6 | rev1 benchmark |
 | finite strain, N = 0 | checked only at 2.25 | h vs h/2 within 0.4% |
 | N ≈ 0 (incl. post-drop softening) | ≥ 2.75 NOT converged | small and finite strain |
+| softening and viscoplastic options (`--soft`, `--vp_law`) | exploratory, no converged crack-tip result | homogeneous tests 4–6 pass; §5g–§5k |
+| 8-chain network effect (`--CR`, `--n_chain`) | same-mesh difference only | mesh uncertainty in absolute A ≈ 4% at s = 3.0 (R6-4) |
 T&H's 1.5–1.6 at 2.75 (N = 0) came from coarse CST elements; their finer mesh gave higher K.

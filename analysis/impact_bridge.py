@@ -1,4 +1,5 @@
-"""I1 — analytic quasi-static -> spall bridge (illustration, no new FE). Labels: [M] FE amplification curve,
+"""I1 — analytic quasi-static -> spall bridge (illustration, no new FE). STATUS: [H] illustration only
+(review I1: PASS WITH CAVEATS, R7; ranking reversal needs Gamma0 ordered opposite to s_qs). Labels: [M] FE amplification curve,
 [L] Grady 1988 brittle spall law, [H] rate laws, [C] illustrative parameter values (NOT Kutai's epoxy).
 
   Gamma_ss(rate) = Gamma0 * A(s(rate)),  s(rate) = s_qs * (1 + m_hat ln(rate/rate_qs)) / (1 + m_Y ln(rate/rate_qs))
