@@ -70,8 +70,16 @@ def build_mesh(R: float, Lg: float, h: float, H_band: float, comm=MPI.COMM_WORLD
     gmsh.model.mesh.field.setNumbers(f_dist, "PointsList", [p_tip])
     f_th = gmsh.model.mesh.field.add("MathEval")
     gmsh.model.mesh.field.setString(f_th, "F", f"{h} + 0.12*F{f_dist}")
+    # outer arc and its two corners with the crack plane: the coarse far-field cells at (-R, 0) produced a
+    # mesh-specific spurious strain concentration (Check 5) that holds most of the stored energy without changing
+    # the tip field. Cap the size along the outer boundary at R/60.
+    f_out = gmsh.model.mesh.field.add("Distance")
+    gmsh.model.mesh.field.setNumbers(f_out, "CurvesList", arc)
+    gmsh.model.mesh.field.setNumbers(f_out, "PointsList", [p_left, p_right])
+    f_oth = gmsh.model.mesh.field.add("MathEval")
+    gmsh.model.mesh.field.setString(f_oth, "F", f"{R / 60} + 0.5*F{f_out}")
     f_min = gmsh.model.mesh.field.add("Min")
-    gmsh.model.mesh.field.setNumbers(f_min, "FieldsList", [f_box, f_th])
+    gmsh.model.mesh.field.setNumbers(f_min, "FieldsList", [f_box, f_th, f_oth])
     gmsh.model.mesh.field.setAsBackgroundMesh(f_min)
     gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
     gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
