@@ -87,3 +87,29 @@
   - The exponents may be cited as labelled: β_Y as [L+D] in two classes; a_Γ0 ≈ −0.8 as [D, H] conditional on initiation ≈ Γ0.
   - a_σ̂ stays unsourced.
   - The difference between the two Vallo branches stays open.
+
+## Addendum (16:05Z): Yamini & Young 1980 Part 2, used as evidence for reading C (file 21 §4b ii-b)
+The reviewer read the paper (Eqs. 2–5, Table I, Figs. 8–9).
+
+**How σ_c was obtained:**
+1. σ_c is not a measured strength. It is the *elastic* singular stress at a fitted distance c: K_Ic = σ_c√(2πc).
+2. c is the single fitting parameter. It is found by fitting the blunt-crack ratio K_IB/K_Ic against (ρ/2c)^½.
+3. ρ is taken as the Dugdale CTOD, ρ = ε_y·(K/σ_y)².
+4. The reference K_Ic is the value at −60 °C, while σ_Y in the ratio is at 25 °C. The authors say 25 °C is arbitrary.
+
+**Consequence.** σ_c/σ_Y = [2π c/(K_Ic/σ_Y)²]^(−½).
+- The ratio is constant exactly when c scales with the plastic-zone length (K/σ_Y)², i.e. when the blunting data of the different formulations collapse in Dugdale-normalised variables.
+- Reviewer check: c/(K_Ic/σ_Y)² = 0.0154, 0.0146 and 0.0161 for 9.8, 12.3 and 14.7 phr.
+- So "σ_c/σ_Y ≈ 3.2, constant" is a restatement of "the critical distance scales with the plastic-zone size". It is not an independent measurement of a cohesive strength.
+- Also, an elastic stress at c is not the peak traction σ̂ of our cohesive law. Their 3.2 cannot be compared with T&H's s or with the Prandtl limit of 2.97 as if it were.
+
+**What the paper does support [L].** K_Ic,i against σ_Y falls on a single master curve across composition, temperature and rate (Fig. 8). Toughness is therefore controlled mainly through σ_Y, i.e. blunting, at fixed chemistry. That is consistent with readings B and C, and with any reading in which ν acts through σ_Y. It does not single out C.
+
+**Required wording (R11-1).**
+- Downgrade "direct support for reading C" to: "consistent with C [L, indirect]. The constancy of σ_c/σ_Y follows from the analysis whenever c ∝ (K/σ_Y)². It is not an independent cohesive-strength measurement."
+- Replace caveat 2 (Prandtl ceiling) with this circularity, and with the mismatch between elastic σ_c and cohesive σ̂.
+- Note the temperature mismatch (K_Ic at −60 °C, σ_Y at 25 °C).
+- Keep caveat 3 (composition and ageing are confounded).
+- Keep the Fig. 8 master curve as the paper's usable result.
+
+**Status: PASS WITH CAVEATS** after R11-1. No re-review is needed if the edits are worded as above.
