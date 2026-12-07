@@ -110,63 +110,129 @@ def crit_CR(d_over_ps, n, ps=0.04):
 # Figure 1: the model and where architecture enters
 # ----------------------------------------------------------------------------------------------------------
 def fig1():
-    fig = plt.figure(figsize=(W, 5.6 * CM))
-    a = fig.add_axes([0.02, 0.05, 0.36, 0.9])
-    b = fig.add_axes([0.46, 0.2, 0.21, 0.72])
-    c = fig.add_axes([0.765, 0.2, 0.21, 0.72])
+    """(a) whole domain, upper half meshed (actual mesh of run MESHFIX_h0.127); (b) near-tip mesh and growth band;
+    (c) computed plastic zone (s = 3.0, N = 0.1) at initiation and after 5.8 R0 of growth, mirrored about y = 0 for
+    display only; (d) cohesive law; (e) homogeneous bulk response. Fields: data/fig1_fields_s3.0.npz, extracted from
+    simulations_v2/MESHFIX_h0.127.zip (ParaView frames 1 and 7)."""
+    import matplotlib.tri as mtri
+    from matplotlib.patches import Circle, Rectangle
+    d = np.load(OUT / "data" / "fig1_fields_s3.0.npz")
+    R0 = 38.86563710304085
+    P = d["P"] / R0; T = d["T"]
+    tri = mtri.Triangulation(P[:, 0], P[:, 1], T)
 
-    # (a) boundary layer
+    def nodal(pc):
+        x, y = P[T, 0], P[T, 1]
+        area = 0.5 * np.abs((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0]))
+        num = np.zeros(len(P)); den = np.zeros(len(P))
+        for k in range(3):
+            np.add.at(num, T[:, k], pc * area); np.add.at(den, T[:, k], area)
+        return num / np.maximum(den, 1e-30)
+    fig = plt.figure(figsize=(W, 10.0 * CM))
+    a = fig.add_axes([0.0, 0.50, 0.40, 0.50])
+    b = fig.add_axes([0.47, 0.585, 0.52, 0.39])
+    c = fig.add_axes([0.04, 0.07, 0.40, 0.40])
+    dd = fig.add_axes([0.53, 0.07, 0.19, 0.36])
+    e = fig.add_axes([0.80, 0.07, 0.19, 0.36])
+
+    # (a) whole domain; only the upper half is modelled
+    R = 1000.0
     a.set_aspect("equal"); a.axis("off")
-    R = 1.0
-    a.add_patch(Wedge((0, 0), R, 0, 180, fc="#F4F4F4", ec="black", lw=0.8))
-    a.add_patch(Polygon([[-0.7, 0], [-0.7, 0.045], [-0.06, 0.07], [0.0, 0.0]], closed=True,
-                        fc="#D9CCEA", ec="none"))                                # plastic wake
-    a.add_patch(Ellipse((0.03, 0.06), 0.26, 0.16, angle=70, fc="#D9CCEA", ec=PURPLE, lw=0.6))  # active zone
-    a.plot([-R, 0], [0, 0], color="black", lw=1.8)                          # traction-free crack faces
-    a.plot([0, R], [0, 0], color="black", lw=0.6)
-    for x in np.linspace(0.005, 0.2, 8):                                    # cohesive ligament
-        a.plot([x, x], [0, 0.03], color=PURPLE, lw=0.7)
-    for th in np.deg2rad([25, 65, 115, 155]):
-        x0, y0 = R * np.cos(th), R * np.sin(th)
-        a.add_patch(FancyArrowPatch((1.2 * x0, 1.2 * y0), (1.03 * x0, 1.03 * y0), arrowstyle="-|>",
-                                    mutation_scale=7, color="black", lw=0.7))
-    a.text(0.0, 1.27, r"$\boldsymbol{u}=K\,\boldsymbol{f}(\theta)$ on $r=R=10^3R_0$", ha="center", fontsize=8)
-    a.text(-0.5, -0.13, r"crack", fontsize=7.5, ha="center")
-    a.text(0.5, -0.13, r"cohesive ligament", fontsize=7.5, ha="center", color=PURPLE)
-    a.annotate(r"plastic zone", xy=(0.1, 0.13), xytext=(0.3, 0.42), fontsize=7.5,
-               arrowprops=dict(arrowstyle="-", lw=0.5))
-    a.annotate(r"wake", xy=(-0.4, 0.045), xytext=(-0.55, 0.28), fontsize=7.5,
-               arrowprops=dict(arrowstyle="-", lw=0.5))
-    a.annotate(r"$\Gamma_0,\ \hat\sigma$", xy=(0.15, 0.02), xytext=(0.55, 0.12), fontsize=8, color=PURPLE,
-               arrowprops=dict(arrowstyle="-", lw=0.5, color=PURPLE))
-    a.text(-0.32, 0.6, r"bulk: $\sigma_Y,\ N,\ C_R,\ \lambda_L$", fontsize=8, ha="center")
-    a.set_xlim(-1.25, 1.25); a.set_ylim(-0.22, 1.38)
-    a.text(-1.25, 1.38, "(a)", fontsize=10, va="top")
+    a.add_patch(Circle((0, 0), R, fill=False, ls=(0, (3, 2)), lw=0.7, ec="0.55"))
+    up = P[:, 1] >= -1e-9
+    a.triplot(tri, lw=0.15, color="0.45")
+    a.plot([-R, R], [0, 0], color="white", lw=0.1)
+    a.plot([-R, 0], [0, 0], color="black", lw=1.8)
+    a.plot([0, R], [0, 0], color=PURPLE, lw=1.2)
+    th = np.linspace(0, np.pi, 200)
+    a.plot(R * np.cos(th), R * np.sin(th), color="black", lw=1.0)
+    a.annotate("", xy=(R * np.cos(np.deg2rad(125)), R * np.sin(np.deg2rad(125))), xytext=(0, 0),
+               arrowprops=dict(arrowstyle="<->", lw=0.6, shrinkA=0, shrinkB=0))
+    a.text(-330, 530, r"$R=10^3R_0$", fontsize=7.5, rotation=-55, ha="center", va="center",
+           bbox=dict(fc="white", ec="none", pad=0.5))
+    a.text(0, 1090, r"$\boldsymbol{u}=K\,\boldsymbol{f}(r,\theta)$ on $r=R$", ha="center", fontsize=8)
+    a.text(-450, -70, r"crack faces:" "\n" r"$\boldsymbol{t}=\boldsymbol{0}$", ha="center", fontsize=7, va="top")
+    a.text(430, -70, r"ligament:" "\n" r"$\sigma_{xy}=0$," "\n" r"$\sigma_{yy}=T(2u_y)$", ha="center", fontsize=7,
+           va="top", color=PURPLE)
+    a.text(0, -640, r"lower half not modelled" "\n" r"(mirror symmetry about $y=0$)", ha="center", fontsize=7,
+           color="0.45", va="center")
+    a.plot(0, 0, "o", ms=3, color="black", zorder=5)
+    a.annotate(r"tip; (b) shows $|x|<15R_0$", xy=(0, 0), xytext=(180, 330), fontsize=6.8,
+               bbox=dict(fc="white", ec="none", pad=0.6),
+               arrowprops=dict(arrowstyle="-", lw=0.5, shrinkA=0, shrinkB=2))
+    a.set_xlim(-1080, 1080); a.set_ylim(-1080, 1180)
+    a.text(-1080, 1180, "(a)", fontsize=10, va="top")
 
-    # (b) trapezoidal traction-separation law
+    # (b) near-tip mesh and the refined growth band
+    b.triplot(tri, lw=0.12, color="0.55")
+    b.plot([-3.5, 0], [0, 0], color="black", lw=2.0)
+    b.plot([0, 12.5], [0, 0], color=PURPLE, lw=1.4)
+    b.add_patch(Rectangle((-2, 0), 12, 1, fill=False, lw=0.9, ec=ORANGE))
+    b.annotate("", xy=(-2, -0.55), xytext=(10, -0.55), arrowprops=dict(arrowstyle="<->", lw=0.6, shrinkA=0, shrinkB=0))
+    b.text(4, -0.62, r"refined growth band, $12R_0$; crack grown to $\Delta a=6.3R_0$", ha="center", va="top",
+           fontsize=7)
+    b.annotate("", xy=(10.4, 0), xytext=(10.4, 1), arrowprops=dict(arrowstyle="<->", lw=0.6, shrinkA=0, shrinkB=0))
+    b.text(10.6, 0.5, r"$R_0$", fontsize=7, va="center")
+    b.text(5, 2.3, r"$h=\Delta_0=10\delta_c=0.13R_0$ in the band, coarser outside",
+           fontsize=6.8, va="center", ha="center", bbox=dict(fc="white", ec="none", pad=1))
+    b.plot(0, 0, "o", ms=3, color="black", zorder=5)
+    b.text(0, 0.25, r"initial tip", fontsize=6.8, ha="center")
+    b.text(-3.3, 0.15, r"crack", fontsize=7)
+    b.set_xlim(-3.5, 13.5); b.set_ylim(-1.4, 3.2); b.set_aspect("equal")
+    b.set_xticks([0, 4, 8, 12]); b.set_yticks([0, 1, 2, 3])
+    b.set_xlabel(r"$x/R_0$", labelpad=1); b.set_ylabel(r"$y/R_0$")
+    b.spines[["top", "right"]].set_visible(True)
+    letter(b, "(b)", -0.13)
+
+    # (c) computed plastic zone: a model result, not a prescribed region
+    pi_, ps_ = nodal(d["p_init"]), nodal(d["p_ss"])
+    lev = [1e-4, 1e-3, 1e-2, 1.0]
+    cols = ["#E7DDF2", "#B9A3D6", "#7650A8"]
+    for sgn, alpha in ((1, 1.0), (-1, 0.45)):
+        tr = mtri.Triangulation(P[:, 0], sgn * P[:, 1], T)
+        c.tricontourf(tr, ps_, levels=lev, colors=cols, alpha=alpha)
+        c.tricontour(tr, pi_, levels=[1e-4], colors=[ORANGE], linewidths=1.0, alpha=alpha)
+    c.plot([-2, 5.76], [0, 0], color="black", lw=1.6)
+    c.plot([5.76, 9.5], [0, 0], color=PURPLE, lw=1.0)
+    c.plot([5.76], [0], "o", ms=2.5, color="black")
+    c.text(5.9, 0.15, r"tip, $\Delta a=5.8R_0$", fontsize=6.8)
+    c.annotate(r"plastic zone at initiation", xy=(0.45, 1.25), xytext=(-1.9, 3.0), fontsize=6.8, color=ORANGE,
+               arrowprops=dict(arrowstyle="-", lw=0.5, color=ORANGE))
+    c.text(2.6, 1.55, r"plastic wake", fontsize=7, ha="center", color="black")
+    c.text(-1.9, -2.3, r"mirror (display only)", fontsize=6.5, color="0.5")
+    c.text(9.3, -2.9, r"computed, $\hat\sigma/\sigma_Y=3.0$, $N=0.1$", fontsize=6.8, ha="right")
+    from matplotlib.patches import Patch
+    c.legend(handles=[Patch(fc=cols[0], label=r"$10^{-4}<p<10^{-3}$"), Patch(fc=cols[1], label=r"$10^{-3}<p<10^{-2}$"),
+                      Patch(fc=cols[2], label=r"$p>10^{-2}$")],
+             frameon=False, fontsize=6.3, loc="upper right", handlelength=1.2, borderaxespad=0.1)
+    c.set_xlim(-2, 9.5); c.set_ylim(-3.2, 3.6); c.set_aspect("equal")
+    c.set_xlabel(r"$x/R_0$", labelpad=1); c.set_ylabel(r"$y/R_0$")
+    letter(c, "(c)", -0.12)
+
+    # (d) trapezoidal traction-separation law
     l1, l2 = 0.15, 0.5
-    b.fill_between([0, l1, l2, 1], [0, 1, 1, 0], color="#E9E0F3", lw=0)
-    b.plot([0, l1, l2, 1], [0, 1, 1, 0], color=PURPLE, lw=1.8)
-    b.text(0.5, 0.45, r"$\Gamma_0$", ha="center", fontsize=10, color=PURPLE)
-    b.set_xticks([0, l1, l2, 1]); b.set_xticklabels([r"$0$", r"$\lambda_1$", r"$\lambda_2$", r"$1$"])
-    b.set_yticks([0, 1]); b.set_yticklabels([r"$0$", r"$\hat\sigma$"])
-    b.set_xlim(0, 1.08); b.set_ylim(0, 1.25)
-    b.set_xlabel(r"opening $\delta/\delta_c$"); b.set_ylabel(r"traction")
-    letter(b, "(b)", -0.3)
+    dd.fill_between([0, l1, l2, 1], [0, 1, 1, 0], color="#E9E0F3", lw=0)
+    dd.plot([0, l1, l2, 1], [0, 1, 1, 0], color=PURPLE, lw=1.6)
+    dd.text(0.5, 0.42, r"$\Gamma_0$", ha="center", fontsize=9, color=PURPLE)
+    dd.set_xticks([0, l1, l2, 1]); dd.set_xticklabels([r"$0$", r"$\lambda_1$", r"$\lambda_2$", r"$1$"])
+    dd.set_yticks([0, 1]); dd.set_yticklabels([r"$0$", r"$\hat\sigma$"])
+    dd.set_xlim(0, 1.08); dd.set_ylim(0, 1.25)
+    dd.set_xlabel(r"$\delta/\delta_c$", labelpad=1); dd.set_ylabel(r"traction $T$", labelpad=1)
+    letter(dd, "(d)", -0.36)
 
-    # (c) homogeneous bulk response
+    # (e) homogeneous bulk response
     t = np.linspace(1e-4, 1.45, 600)
     p = p_of_t(t)
     sj = j2_powerlaw(p)
-    c.plot(p, sj, color=PURPLE, lw=1.8)
-    c.plot(p, sj + network_mises(t, 0.3, 4), color=ORANGE, lw=1.2)
-    c.plot(p, sj + network_mises(t, 0.3, 25), color=GREEN, lw=1.2, ls="--")
-    c.text(0.9, 1.55, r"glassy $J_2$", color=PURPLE, fontsize=7.5)
-    c.text(0.12, 3.45, r"$+$ network, $n=4$", color=ORANGE, fontsize=7.5, ha="left", va="top")
-    c.text(1.08, 2.6, r"$n=25$", color=GREEN, fontsize=7.5)
-    c.set_xlim(0, 1.6); c.set_ylim(0.8, 3.6)
-    c.set_xlabel(r"plastic strain $p$"); c.set_ylabel(r"$\sigma_e/\sigma_Y$")
-    letter(c, "(c)", -0.3)
+    e.plot(p, sj, color=PURPLE, lw=1.6)
+    e.plot(p, sj + network_mises(t, 0.3, 4), color=ORANGE, lw=1.1)
+    e.plot(p, sj + network_mises(t, 0.3, 25), color=GREEN, lw=1.1, ls="--")
+    e.text(0.75, 1.45, r"glassy $J_2$", color=PURPLE, fontsize=7)
+    e.text(0.08, 3.4, r"$+$ network, $n=4$", color=ORANGE, fontsize=7, va="top")
+    e.text(1.0, 2.45, r"$n=25$", color=GREEN, fontsize=7)
+    e.set_xlim(0, 1.6); e.set_ylim(0.8, 3.6)
+    e.set_xlabel(r"plastic strain $p$", labelpad=1); e.set_ylabel(r"$\sigma_e/\sigma_Y$", labelpad=1)
+    letter(e, "(e)", -0.40)
     save(fig, "fig1_model")
 
 
