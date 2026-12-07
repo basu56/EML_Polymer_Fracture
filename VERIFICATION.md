@@ -89,11 +89,65 @@ dissipates energy before the tip separates), not a bookkeeping error. It is **no
 Decision (Kutai, 2026-12-07): treat the offset as physical, keep K0 as the reference, report the mesh trend, and add
 the N = 0.1 case to test whether hardening makes initiation mesh-converged.
 
-### 3b. Stall diagnosis (R5)
-At the stall the bracket shrinks to 1e-4 K0 with r_a still far from zero; Newton fails (max iterations or line
-search) for K just above the last converged value but converges in 2 iterations from that state at +1e-4 K0.
-Warm restarts from the converged bracket end did not help. Ligament nodes at the stall sit at λ ≈ 0.15–0.16, the
-corner λ1 of the trapezoid law. Rounding the corners (`--smooth_eps 0.02`) lets the flow-theory run pass the node
-where it stalled before (K/K0 = 2.03 at Δa = 0.04 R0). Running toward steady state.
+### 3b. Initiation with hardening N = 0.1 (Kutai's decision), σ̂/σ_Y = 2.75, flow theory
+
+| h/R0 | 0.08 | 0.04 | 0.02 |
+|---|---|---|---|
+| K_init/K0 | 1.146 | 1.162 | 1.170 |
+
+Increments 0.016 then 0.008: converging at first order; Richardson estimate ≈ 1.178 K0. With N = 0 the increments
+are 0.025 then 0.028 (not converging). [model result] Hardening regularizes the initiation value; the perfectly
+plastic offset grows without bound under refinement in this model.
+
+### 3c. Stall diagnosis and fix (R5)
+At the stalls of single-node opening control, Newton converged in 2 iterations from the last converged state at
++1e-4 K0 but failed just beyond, and warm restarts did not help, so the stall is a loss of the solution branch,
+not a poor predictor. Ligament profiles at the stall (`data/verification/rev1/THmesh_s2.75/stall_01_ligament.csv`)
+show nodes ahead of the controlled node opening faster than nodes behind them (λ = 0.43 at 0.33 R0 vs 0.43 at
+0.27 R0 while the controlled node at 0.22 R0 is held at 0.81): the path folds in the controlled variable.
+Fix: `--control arc`. K becomes an unknown and the prescribed quantity is the summed opening of the
+unseparated ligament nodes within `arc_window` R0 ahead of the tip (bordered Newton, two solves with one
+factorization per iteration). Rounding the trapezoid corners (`--smooth_eps`) alone moved but did not remove the stall;
+the arc runs below use the exact trapezoid.
+
+### 3d. Outer-boundary bias (found during this revision)
+With the K field applied about the original tip on R = 100 R0, an elastic run (`ARC8_el_R100`) drifts from
+K/K0 = 1.016 to 1.081 over Δa = 7 R0, i.e. ≈ Δa/R. With R = 1000 R0 the drift is 0.0005 per R0 (σ̂/σ_Y = 2.0:
+1.016–1.020 over 7 R0). All growth results below use R = 1000 R0; earlier R = 100 R0 R-curves are biased high by
+≈ Δa/R.
+
+### 3e. Increment and mesh convergence of growth (R1, R2), σ̂/σ_Y = 2.5, R = 100 R0 (bias identical across runs)
+- Arc step cap 0.5 vs 0.25 (in δc/2 of summed opening): K differs by ≤ 0.013 K0 (≤ 1%) for Δa < 1.5 R0 and
+  ≤ 0.005 K0 afterwards.
+- Mesh h = 0.11 R0 vs 0.04 R0: R-curve means per R0 of growth 1.337/1.332, 1.317/1.329, 1.280/1.282,
+  1.256/1.247 (≤ 0.012 K0). Growth resistance is mesh-insensitive at this σ̂/σ_Y even though initiation is not.
+- Not yet done: three-mesh growth study at σ̂/σ_Y ≥ 2.75 (h = 0.04 costs ≈ 1 h per 3 R0 here).
+
+### 3f. Benchmark against T&H 1992 Fig. 5 (R6), N = 0, h = 0.11 R0 (≈ T&H's element size), R = 1000 R0
+
+Protocol: compare the mean K over the last 1 R0 of growth with values read by eye from T&H Fig. 5 (±0.1 K0);
+call a run steady when that mean changed by less than 0.02 K0 over the preceding R0. Normalization: K0.
+
+| σ̂/σ_Y | Δa reached / R0 | K/K0, last 1 R0 | steady? | T&H Fig. 5 (by eye) |
+|---|---|---|---|---|
+| 2.0 | 7.2 | 1.019 | yes | ≈ 1.02 |
+| 2.5 | 7.3 | 1.184 | yes | ≈ 1.2 |
+| 2.6 | 7.2 | 1.265 | yes | ≈ 1.3 |
+| 2.75 | 10.8 | 1.42 (falling 0.04 per R0) | no | ≈ 1.6–1.7 |
+| 2.85 | 10.2 | 2.36 (falling 0.08 per R0) | no | ≈ 3–5 |
+
+Figure: `figures/fig_TH_arc.png`. Reading [model result]: in the flat part of the curve (2.0–2.6) the steady
+values fall within the reading uncertainty of T&H Fig. 5. Near the asymptote no steady state is reached by
+10 R0: K overshoots after initiation (2.2 K0 at 2.75, 3.3 K0 at 2.85) and then decays, so the end values depend on
+how far the crack is grown. T&H show monotonically rising R-curves (Fig. 3, N = 0.1); the overshoot is a
+difference from their results that is not explained here. Candidates: small vs finite strain (R7 below), the
+plastic wake needing many plastic-zone lengths (R_p ∝ K², ≈ 4–9 R0 at these K) to develop, and the arc-control
+start from a stationary crack loaded to λ_tip = 0.5.
+
+### 3g. Strain level (R7)
+Maximum equivalent plastic strain at h = 0.11 R0: 0.05 (2.5), 0.09 (2.6), 0.18 (2.75), 0.24 (2.85); at h = 0.04 R0
+and 2.75 it reaches 0.55. Small-strain theory is acceptable in the flat region and not near the asymptote, where
+T&H's finite-strain solution is the reference. Finite strain is not implemented; this bounds the benchmark to
+σ̂/σ_Y ≤ 2.6.
 
 Results are added here only after they converge; see the review folder for the re-review request.
