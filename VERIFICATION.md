@@ -31,7 +31,9 @@ an early plateau is expected for moderate σ̂/σ_Y; it is not an error.
 
 Reading:
 1. **Locking matters.** Plain P2 under-predicts amplification near the asymptote (1.39 vs ≈ 1.6 at 2.75); the
-   locking-free P2–P1 run reaches and slightly exceeds the T&H level at 2.75 (1.72 vs ≈ 1.6), part of which may be the initiation offset in item 2. Use P2–P1 (`--mixed`) from now on.
+   locking-free P2–P1 run gives a larger value at 2.75 (1.72 at Δa = 0.32 R0, still rising). This is **not** a
+   comparison with T&H: the run is not converged in increment or mesh and has not reached steady state (physics
+   review 2026-12-07, FAIL). Use P2–P1 (`--mixed`) from now on.
 2. **Initiation is ~10% high in both formulations** (T&H: K0). Unexplained. Candidates: (i) T&H is finite strain, ours
    small strain (blunting changes near-tip constraint); (ii) the initiation step jumps the tip opening from λ = 0.5 to 1
    in one controlled step; (iii) a J-integral check on near and far contours at initiation would separate a
@@ -41,8 +43,25 @@ Reading:
 4. P2 at 2.0–2.5 sits *above* T&H by 0.03–0.14; the P2–P1 runs at 2.0, 2.5, 2.6 (running) will show whether that
    is also locking.
 
-Status: **partial agreement**. Steady-state level near σ̂/σ_Y = 2.75 matches with P2–P1; initiation offset and the
-stall are open. Still no model number is to be used as a result.
+Status: **FAILED physics review (2026-12-07, `reviews/2026-12-07_TH1992_SSY_review.md`)**. No agreement with T&H
+is claimed. The numbers in the table above are unconverged (initiation drifts with substep size and mesh; R-curves
+up to 40% low at coarse increments; h = 0.02 differs by ≈ 60%), and earlier versions of the solver could accept an
+unconverged root. They are kept only as a record. Revision against items R1–R8 is in Check 3 below.
 
 Figure: `figures/fig_TH_verification.png` — (a) R-curves; (b) K at end of run vs T&H Fig. 5 (N = 0), runs with
 Δa ≥ 0.25 R0 only.
+
+
+## Check 3 — Revision after the physics review (in progress, branch `dev/th-verification`)
+
+Changes to `ssy/ssy_cohesive.py`:
+- R3: ring J-integral (reviewer's implementation) in every run; written to `J.json` at end of phase A and at
+  initiation, with J_far/G and (J + φ)/Γ0 per ring.
+- R5: the opening-controlled root-finder no longer accepts a state whose residual exceeds `rtol`; it returns
+  failure, the caller halves the opening increment, and every rejection is logged in `unconverged.json`.
+- R4: `--deformation` freezes the plastic history at zero, turning the same radial return into a nonlinear-elastic
+  J2 solid. For such a solid J is path-independent and initiation must occur at K = K0 (within discretization).
+- `--nsub0` sets the opening increment from the first node (R1).
+- `pmax` now reports the trial equivalent plastic strain, so it is also meaningful in deformation mode (R7).
+
+Results are added here only after they converge; see the review folder for the re-review request.

@@ -133,6 +133,9 @@ def run(params: dict, outdir: Path):
     QT, QS = fem.functionspace(msh, Qe_t), fem.functionspace(msh, Qe_s)
     ep_n = fem.Function(QT)  # plastic strain (3x3, plane strain)
     p_n = fem.Function(QS)  # equivalent plastic strain
+    W_n = fem.Function(QS)   # REVIEW: accumulated stress work density
+    sig_n = fem.Function(QT) # REVIEW: stress at last accepted state
+    epsn = fem.Function(QT)  # REVIEW: total strain at last accepted state
     dx = ufl.Measure("dx", domain=msh, metadata={"quadrature_degree": qdeg, "quadrature_scheme": "default"})
     ds = ufl.Measure("ds", domain=msh, subdomain_data=ft, metadata={"quadrature_degree": 6})
 
@@ -220,6 +223,44 @@ def run(params: dict, outdir: Path):
     }
     problem = NonlinearProblem(F, u, bcs=[bc], petsc_options_prefix="ssy_", petsc_options=opts)
 
+    # REVIEW: work density update (trapezoid in stress) and J-integral forms
+    W_new = fem.Expression(W_n + 0.5 * ufl.inner(sig_n + sig, eps3(uu) - epsn), QS.element.interpolation_points)
+    sig_newE = fem.Expression(sig, QT.element.interpolation_points)
+    eps_newE = fem.Expression(eps3(uu), QT.element.interpolation_points)
+    qf = fem.Function(V1)
+    P = ufl.as_vector([sum(sig[i, j] * ufl.grad(uu)[i, 0] for i in range(2)) - (W_n if j == 0 else 0) for j in range(2)])
+    r1c = fem.Constant(msh, default_scalar_type(0.0))
+    xx = ufl.SpatialCoordinate(msh)
+    # J_half(r1) = int_ring P.grad q dA + int_{r1<x<r2} q T u_y,1 dx  (sign checked on the elastic K field)
+    J_form = fem.form(ufl.inner(P, ufl.grad(qf)) * dx + ufl.conditional(ufl.gt(xx[0], r1c), 1.0, 0.0) * T * ufl.grad(uu)[1, 0] * qf * ds(LIG))
+    def phi(lm):  # cohesive potential per unit area (full opening), Gamma0 = phi(1)
+        lm = min(max(lm, 0.0), 1.0)
+        if lm < l1: return 0.5 * shat * dc * lm**2 / l1
+        if lm < l2: return 0.5 * shat * dc * l1 + shat * dc * (lm - l1)
+        return 0.5 * shat * dc * l1 + shat * dc * (l2 - l1) + shat * dc * ((lm - l2) - 0.5 * (lm - l2)**2 / (1 - l2))
+    def Jrings(tag):
+        out = []
+        for (r1, r2) in params["rings"]:
+            r1 *= R0; r2 *= R0
+            r1c.value = r1
+            qf.interpolate(lambda x, r1=r1, r2=r2: np.clip((r2 - np.sqrt(x[0]**2 + x[1]**2)) / (r2 - r1), 0, 1))
+            Jh = msh.comm.allreduce(fem.assemble_scalar(J_form), op=MPI.SUM)
+            if params.get("debug_J"):
+                a1 = fem.assemble_scalar(fem.form(-ufl.inner(ufl.as_vector([sum(sig[i, j] * ufl.grad(uu)[i, 0] for i in range(2)) for j in range(2)]), ufl.grad(qf)) * dx))
+                a2 = fem.assemble_scalar(fem.form(W_n * qf.dx(0) * dx))
+                a3 = fem.assemble_scalar(fem.form(qf * dx))
+                print("   dbg", a1, a2, a3, float(np.abs(W_n.x.array).max()), float(np.abs(qf.x.array).max()))
+            # opening at r1 on the ligament
+            k = np.argmin(np.abs(lig_x - r1)); lam_r1 = 2 * u.x.array[map1][lig_order[k]] / dc
+            out.append(dict(tag=tag, K_over_K0=state["K"] / K0, r1_R0=r1 / R0, r2_R0=r2 / R0, J_over_G=2 * Jh / (state["K"]**2 / Ep),
+                            J_over_Gam0=2 * Jh / Gam0, phi_r1=phi(lam_r1)))
+        lam_t = 2 * u.x.array[map1][lig_order[0]] / dc
+        print(f"[J:{tag}] K/K0={state['K']/K0:.4f} lam_tip={lam_t:.3f} phi(tip)/G0={phi(lam_t)/Gam0:.4f} G/G0={(state['K']/K0)**2:.4f}", flush=True)
+        for o in out:
+            print(f"   ring {o['r1_R0']:6.2f}-{o['r2_R0']:6.2f} R0: J/G={o['J_over_G']:.4f} J/Gam0={o['J_over_Gam0']:.4f} phi(r1)/Gam0={o['phi_r1']:.4f}", flush=True)
+        Jlog.extend(out)
+    Jlog = []
+
     # history update expressions
     ep_new = fem.Expression(ep_n + dp * nflow, QT.element.interpolation_points)
     p_new = fem.Expression(p_n + dp, QS.element.interpolation_points)
@@ -245,6 +286,7 @@ def run(params: dict, outdir: Path):
 
     t0 = time.time()
     rows = []
+    unconv = []
     state = dict(K=0.0, du=None, dK=None)
     lig_order = on_lig[np.argsort(xV1[on_lig, 0])]
     lig_x = xV1[lig_order, 0]
@@ -269,16 +311,24 @@ def run(params: dict, outdir: Path):
         state["du"] = u.x.array - u_state
         state["dK"] = K_new - state["K"]
         state["K"] = K_new
+        W_tmp = fem.Function(QS); W_tmp.interpolate(W_new)
+        s_tmp = fem.Function(QT); s_tmp.interpolate(sig_newE)
+        e_tmp = fem.Function(QT); e_tmp.interpolate(eps_newE)
+        W_n.x.array[:] = W_tmp.x.array; sig_n.x.array[:] = s_tmp.x.array; epsn.x.array[:] = e_tmp.x.array
         ep_tmp = fem.Function(QT); ep_tmp.interpolate(ep_new)
         p_tmp = fem.Function(QS); p_tmp.interpolate(p_new)
-        ep_n.x.array[:] = ep_tmp.x.array
-        p_n.x.array[:] = p_tmp.x.array
+        if not params.get("deformation", False):
+            # incremental (flow) theory: update plastic history. With --deformation the
+            # history is frozen at zero, so the same radial return is a nonlinear-elastic
+            # J2 (deformation-theory) solid: the R4 control of the review.
+            ep_n.x.array[:] = ep_tmp.x.array
+            p_n.x.array[:] = p_tmp.x.array
         uy = u.x.array[map1]
         lam_max.x.array[:] = np.maximum(lam_max.x.array, 2 * uy / dc)
         u_state[:] = u.x.array
         a, zone = tip_positions()
         rows.append(dict(step=len(rows) + 1, mode=mode, K_over_K0=K_new / K0, da_over_R0=a / R0,
-                         zone_over_R0=zone / R0, pmax=float(p_n.x.array.max()), newton=its))
+                         zone_over_R0=zone / R0, pmax=float(p_tmp.x.array.max()), newton=its))
         if (not elastic) and sY_c.value > 2 * sY:
             sY_c.value = sY
         return a
@@ -308,6 +358,8 @@ def run(params: dict, outdir: Path):
         if its <= 4:
             dK = min(dK * 1.5, params["dK0"] * K0)
     print(f"[{time.time()-t0:7.1f}s] phase A end K/K0={state['K']/K0:.4f} lam_tip={lam_tip():.3f}", flush=True)
+
+    Jrings("endA")
 
     # ---- phase B: local-opening control. For each ligament node x_c in turn, the
     # opening there is prescribed (lam = 1, fully separated) and K is found such that
@@ -424,13 +476,22 @@ def run(params: dict, outdir: Path):
             if r_b is None or u_b is None:
                 r_b = np.inf
             Kst = K_a if abs(r_a) <= abs(r_b) else K_b
+            # R5 (review 2026-12-07): never accept an unconverged root. If the bracket
+            # collapsed in K without the residual reaching rtol, report failure so the
+            # caller substeps (or stops) instead of recording a non-equilibrium state.
+            if min(abs(r_a), abs(r_b)) >= params["rtol"]:
+                unconv.append(dict(lam_t=lam_t, K_a=K_a / K0, K_b=K_b / K0, r_a=r_a,
+                                   r_b=(None if not np.isfinite(r_b) else r_b)))
+                print(f"    UNCONVERGED root at lam={lam_t:.3f}: K/K0 in [{K_a/K0:.5f},{K_b/K0:.5f}] "
+                      f"r_a={r_a:.3e} r_b={r_b:.3e}; rejected", flush=True)
+                return False
             u.x.array[:] = u_a if Kst == K_a else u_b
             dKbox[0] = max(abs(Kst - state["K"]), 2e-3 * K0)
             accept(Kst, its_a, "a")
             return True
 
         ok_node = True
-        nsub = 1
+        nsub = params["nsub0"]
         while True:
             lam_cur = 2 * u_state[gdof] / dc
             if lam_cur >= 0.999:
@@ -447,10 +508,16 @@ def run(params: dict, outdir: Path):
             print(f"[stop] node x_c/R0={xc/R0:.3f} could not be opened", flush=True)
             break
         a = tip_positions()[0]
+        if j == 0:
+            Jrings("init")
+        if j // stride + 1 >= params["max_nodes"]:
+            break
         if len(rows) % 5 == 0 or nsub > 1:
             print(f"[{time.time()-t0:7.1f}s] xc/R0={xc/R0:.3f} K/K0={state['K']/K0:.4f} da/R0={a/R0:.3f} nsub={nsub}", flush=True)
             _write(rows, outdir)
     _write(rows, outdir)
+    (outdir / "J.json").write_text(json.dumps(Jlog, indent=1))
+    (outdir / "unconverged.json").write_text(json.dumps(unconv, indent=1))
     print(f"[done] {time.time()-t0:.1f}s, {len(rows)} steps", flush=True)
     return rows
 
@@ -466,12 +533,15 @@ def _write(rows, outdir):
 
 DEFAULTS = dict(debug=False, mixed=False, E=300.0, nu=0.3, H=0.0, shat=2.5, lam1=0.15, lam2=0.5, elastic=False,
                 R_over_R0=300.0, Lg_over_R0=6.0, h_over_R0=0.03, band_over_R0=1.0,
+                nsub0=1, debug_J=False, deformation=False, max_nodes=100000, rings=[[0.2,0.4],[0.5,1.0],[1.0,2.0],[2.0,4.0],[5.0,10.0],[10.0,20.0],[20.0,40.0]],
                 dK0=0.05, dK_grow=0.01, Kmax_over_K0=6.0, lam_switch=0.5, stride=1, Ktol=2e-4, rtol=3e-3, atol=1e-7)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     for k, v in DEFAULTS.items():
-        if isinstance(v, bool):
+        if isinstance(v, list):
+            ap.add_argument(f"--{k}", type=json.loads, default=v)
+        elif isinstance(v, bool):
             ap.add_argument(f"--{k}", action="store_true")
         else:
             ap.add_argument(f"--{k}", type=type(v), default=v)
